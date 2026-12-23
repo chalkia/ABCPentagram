@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="el">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex, nofollow">
+  <title>AbcPentagram — Γράψε παρτιτούρα απλά</title>
+  <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="theme-slate">
+  <svg id="abcp-icon-sprite" xmlns="http://www.w3.org/2000/svg" style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true">
+    <symbol id="fa-play" viewBox="0 0 448 512"><path fill="currentColor" d="M91.2 36.9c-12.4-6.8-27.4-6.5-39.6 .7S32 57.9 32 72l0 368c0 14.1 7.5 27.2 19.6 34.4s27.2 7.5 39.6 .7l336-184c12.8-7 20.8-20.5 20.8-35.1s-8-28.1-20.8-35.1l-336-184z"/></symbol>
+    <symbol id="fa-forward-step" viewBox="0 0 384 512"><path fill="currentColor" d="M21 36.8c12.9-7 28.7-6.3 41 1.8L320 208.1 320 64c0-17.7 14.3-32 32-32s32 14.3 32 32l0 384c0 17.7-14.3 32-32 32s-32-14.3-32-32l0-144.1-258 169.6c-12.3 8.1-28 8.8-41 1.8S0 454.7 0 440L0 72C0 57.3 8.1 43.8 21 36.8z"/></symbol>
+    <symbol id="fa-stop" viewBox="0 0 448 512"><path fill="currentColor" d="M64 32l320 0c35.3 0 64 28.7 64 64l0 320c0 35.3-28.7 64-64 64L64 480c-35.3 0-64-28.7-64-64L0 96C0 60.7 28.7 32 64 32z"/></symbol>
+    <symbol id="fa-rotate-left" viewBox="0 0 512 512"><path fill="currentColor" d="M24 192l144 0c9.7 0 18.5-5.8 22.2-14.8s1.7-19.3-5.2-26.2l-46.7-46.7c75.3-58.6 184.3-53.3 253.5 15.9 75 75 75 196.5 0 271.5s-196.5 75-271.5 0c-10.2-10.2-19-21.3-26.4-33-9.5-14.9-29.3-19.3-44.2-9.8s-19.3 29.3-9.8 44.2C49.7 408.7 61.4 423.5 75 437 175 537 337 537 437 437S537 175 437 75C342.8-19.3 193.3-24.7 92.7 58.8L41 7C34.1 .2 23.8-1.9 14.8 1.8S0 14.3 0 24L0 168c0 13.3 10.7 24 24 24z"/></symbol>
+    <symbol id="fa-rotate-right" viewBox="0 0 512 512"><path fill="currentColor" d="M488 192l-144 0c-9.7 0-18.5-5.8-22.2-14.8s-1.7-19.3 5.2-26.2l46.7-46.7c-75.3-58.6-184.3-53.3-253.5 15.9-75 75-75 196.5 0 271.5s196.5 75 271.5 0c8.2-8.2 15.5-16.9 21.9-26.1 10.1-14.5 30.1-18 44.6-7.9s18 30.1 7.9 44.6c-8.5 12.2-18.2 23.8-29.1 34.7-100 100-262.1 100-362 0S-25 175 75 75c94.3-94.3 243.7-99.6 344.3-16.2L471 7c6.9-6.9 17.2-8.9 26.2-5.2S512 14.3 512 24l0 144c0 13.3-10.7 24-24 24z"/></symbol>
+    <symbol id="fa-comment" viewBox="0 0 512 512"><path fill="currentColor" d="M512 240c0 132.5-114.6 240-256 240-37.1 0-72.3-7.4-104.1-20.7L33.5 510.1c-9.4 4-20.2 1.7-27.1-5.8S-2 485.8 2.8 476.8l48.8-92.2C19.2 344.3 0 294.3 0 240 0 107.5 114.6 0 256 0S512 107.5 512 240z"/></symbol>
+    <symbol id="fa-bars" viewBox="0 0 448 512"><path fill="currentColor" d="M0 96C0 78.3 14.3 64 32 64l384 0c17.7 0 32 14.3 32 32s-14.3 32-32 32L32 128C14.3 128 0 113.7 0 96zM0 256c0-17.7 14.3-32 32-32l384 0c17.7 0 32 14.3 32 32s-14.3 32-32 32L32 288c-17.7 0-32-14.3-32-32zM448 416c0 17.7-14.3 32-32 32L32 448c-17.7 0-32-14.3-32-32s14.3-32 32-32l384 0c17.7 0 32 14.3 32 32z"/></symbol>
+    <symbol id="fa-keyboard" viewBox="0 0 576 512"><path fill="currentColor" d="M64 64C28.7 64 0 92.7 0 128L0 384c0 35.3 28.7 64 64 64l448 0c35.3 0 64-28.7 64-64l0-256c0-35.3-28.7-64-64-64L64 64zm16 64l32 0c8.8 0 16 7.2 16 16l0 32c0 8.8-7.2 16-16 16l-32 0c-8.8 0-16-7.2-16-16l0-32c0-8.8 7.2-16 16-16zM64 240c0-8.8 7.2-16 16-16l32 0c8.8 0 16 7.2 16 16l0 32c0 8.8-7.2 16-16 16l-32 0c-8.8 0-16-7.2-16-16l0-32zM176 128l32 0c8.8 0 16 7.2 16 16l0 32c0 8.8-7.2 16-16 16l-32 0c-8.8 0-16-7.2-16-16l0-32c0-8.8 7.2-16 16-16zM160 240c0-8.8 7.2-16 16-16l32 0c8.8 0 16 7.2 16 16l0 32c0 8.8-7.2 16-16 16l-32 0c-8.8 0-16-7.2-16-16l0-32zm16 80l224 0c8.8 0 16 7.2 16 16l0 32c0 8.8-7.2 16-16 16l-224 0c-8.8 0-16-7.2-16-16l0-32c0-8.8 7.2-16 16-16zm80-176c0-8.8 7.2-16 16-16l32 0c8.8 0 16 7.2 16 16l0 32c0 8.8-7.2 16-16 16l-32 0c-8.8 0-16-7.2-16-16l0-32zm16 80l32 0c8.8 0 16 7.2 16 16l0 32c0 8.8-7.2 16-16 16l-32 0c-8.8 0-16-7.2-16-16l0-32c0-8.8 7.2-16 16-16zm80-80c0-8.8 7.2-16 16-16l32 0c8.8 0 16 7.2 16 16l0 32c0 8.8-7.2 16-16 16l-32 0c-8.8 0-16-7.2-16-16l0-32zm16 80l32 0c8.8 0 16 7.2 16 16l0 32c0 8.8-7.2 16-16 16l-32 0c-8.8 0-16-7.2-16-16l0-32c0-8.8 7.2-16 16-16zm80-80c0-8.8 7.2-16 16-16l32 0c8.8 0 16 7.2 16 16l0 32c0 8.8-7.2 16-16 16l-32 0c-8.8 0-16-7.2-16-16l0-32zm16 80l32 0c8.8 0 16 7.2 16 16l0 32c0 8.8-7.2 16-16 16l-32 0c-8.8 0-16-7.2-16-16l0-32c0-8.8 7.2-16 16-16z"/></symbol>
+    <symbol id="fa-code" viewBox="0 0 576 512"><path fill="currentColor" d="M360.8 1.2c-17-4.9-34.7 5-39.6 22l-128 448c-4.9 17 5 34.7 22 39.6s34.7-5 39.6-22l128-448c4.9-17-5-34.7-22-39.6zm64.6 136.1c-12.5 12.5-12.5 32.8 0 45.3l73.4 73.4-73.4 73.4c-12.5 12.5-12.5 32.8 0 45.3s32.8 12.5 45.3 0l96-96c12.5-12.5 12.5-32.8 0-45.3l-96-96c-12.5-12.5-32.8-12.5-45.3 0zm-274.7 0c-12.5-12.5-32.8-12.5-45.3 0l-96 96c-12.5 12.5-12.5 32.8 0 45.3l96 96c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L77.3 256 150.6 182.6c12.5-12.5 12.5-32.8 0-45.3z"/></symbol>
+    <symbol id="fa-repeat" viewBox="0 0 512 512"><path fill="currentColor" d="M470.6 118.6c12.5-12.5 12.5-32.8 0-45.3l-64-64c-9.2-9.2-22.9-11.9-34.9-6.9S352 19.1 352 32l0 32-160 0C86 64 0 150 0 256 0 273.7 14.3 288 32 288s32-14.3 32-32c0-70.7 57.3-128 128-128l160 0 0 32c0 12.9 7.8 24.6 19.8 29.6s25.7 2.2 34.9-6.9l64-64zM41.4 393.4c-12.5 12.5-12.5 32.8 0 45.3l64 64c9.2 9.2 22.9 11.9 34.9 6.9S160 492.9 160 480l0-32 160 0c106 0 192-86 192-192 0-17.7-14.3-32-32-32s-32 14.3-32 32c0 70.7-57.3 128-128 128l-160 0 0-32c0-12.9-7.8-24.6-19.8-29.6s-25.7-2.2-34.9 6.9l-64 64z"/></symbol>
+    <symbol id="fa-tag" viewBox="0 0 512 512"><path fill="currentColor" d="M32.5 96l0 149.5c0 17 6.7 33.3 18.7 45.3l192 192c25 25 65.5 25 90.5 0L483.2 333.3c25-25 25-65.5 0-90.5l-192-192C279.2 38.7 263 32 246 32L96.5 32c-35.3 0-64 28.7-64 64zm112 16a32 32 0 1 1 0 64 32 32 0 1 1 0-64z"/></symbol>
+    <symbol id="fa-trash" viewBox="0 0 448 512"><path fill="currentColor" d="M136.7 5.9L128 32 32 32C14.3 32 0 46.3 0 64S14.3 96 32 96l384 0c17.7 0 32-14.3 32-32s-14.3-32-32-32l-96 0-8.7-26.1C306.9-7.2 294.7-16 280.9-16L167.1-16c-13.8 0-26 8.8-30.4 21.9zM416 144L32 144 53.1 467.1C54.7 492.4 75.7 512 101 512L347 512c25.3 0 46.3-19.6 47.9-44.9L416 144z"/></symbol>
+    <symbol id="fa-minus" viewBox="0 0 448 512"><path fill="currentColor" d="M0 256c0-17.7 14.3-32 32-32l384 0c17.7 0 32 14.3 32 32s-14.3 32-32 32L32 288c-17.7 0-32-14.3-32-32z"/></symbol>
+    <symbol id="fa-plus" viewBox="0 0 448 512"><path fill="currentColor" d="M256 64c0-17.7-14.3-32-32-32s-32 14.3-32 32l0 160-160 0c-17.7 0-32 14.3-32 32s14.3 32 32 32l160 0 0 160c0 17.7 14.3 32 32 32s32-14.3 32-32l0-160 160 0c17.7 0 32-14.3 32-32s-14.3-32-32-32l-160 0 0-160z"/></symbol>
+    <symbol id="fa-arrow-up" viewBox="0 0 384 512"><path fill="currentColor" d="M214.6 9.4c-12.5-12.5-32.8-12.5-45.3 0l-160 160c-12.5 12.5-12.5 32.8 0 45.3s32.8 12.5 45.3 0L160 109.3 160 480c0 17.7 14.3 32 32 32s32-14.3 32-32l0-370.7 105.4 105.4c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3l-160-160z"/></symbol>
+    <symbol id="fa-arrow-down" viewBox="0 0 384 512"><path fill="currentColor" d="M169.4 502.6c12.5 12.5 32.8 12.5 45.3 0l160-160c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L224 402.7 224 32c0-17.7-14.3-32-32-32s-32 14.3-32 32l0 370.7-105.4-105.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3l160 160z"/></symbol>
+    <symbol id="fa-chevron-left" viewBox="0 0 320 512"><path fill="currentColor" d="M9.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l192 192c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L77.3 256 246.6 86.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-192 192z"/></symbol>
+    <symbol id="fa-chevron-right" viewBox="0 0 320 512"><path fill="currentColor" d="M311.1 233.4c12.5 12.5 12.5 32.8 0 45.3l-192 192c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L243.2 256 73.9 86.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l192 192z"/></symbol>
+    <symbol id="fa-ruler-horizontal" viewBox="0 0 576 512"><path fill="currentColor" d="M48 384c-26.5 0-48-21.5-48-48L0 176c0-26.5 21.5-48 48-48l24 0 0 104c0 13.3 10.7 24 24 24s24-10.7 24-24l0-104 48 0 0 72c0 13.3 10.7 24 24 24s24-10.7 24-24l0-72 48 0 0 104c0 13.3 10.7 24 24 24s24-10.7 24-24l0-104 48 0 0 72c0 13.3 10.7 24 24 24s24-10.7 24-24l0-72 48 0 0 104c0 13.3 10.7 24 24 24s24-10.7 24-24l0-104 24 0c26.5 0 48 21.5 48 48l0 160c0 26.5-21.5 48-48 48L48 384z"/></symbol>
+    <symbol id="fa-file" viewBox="0 0 384 512"><path fill="currentColor" d="M64 0C28.7 0 0 28.7 0 64L0 448c0 35.3 28.7 64 64 64l256 0c35.3 0 64-28.7 64-64l0-277.5c0-17-6.7-33.3-18.7-45.3L258.7 18.7C246.7 6.7 230.5 0 213.5 0L64 0zM325.5 176L232 176c-13.3 0-24-10.7-24-24L208 58.5 325.5 176z"/></symbol>
+    <symbol id="fa-folder-open" viewBox="0 0 576 512"><path fill="currentColor" d="M56 225.6L32.4 296.2 32.4 96c0-35.3 28.7-64 64-64l138.7 0c13.8 0 27.3 4.5 38.4 12.8l38.4 28.8c5.5 4.2 12.3 6.4 19.2 6.4l117.3 0c35.3 0 64 28.7 64 64l0 16-365.4 0c-41.3 0-78 26.4-91.1 65.6zM477.8 448L99 448c-32.8 0-55.9-32.1-45.5-63.2l48-144C108 221.2 126.4 208 147 208l378.8 0c32.8 0 55.9 32.1 45.5 63.2l-48 144c-6.5 19.6-24.9 32.8-45.5 32.8z"/></symbol>
+    <symbol id="fa-download" viewBox="0 0 448 512"><path fill="currentColor" d="M256 32c0-17.7-14.3-32-32-32s-32 14.3-32 32l0 210.7-41.4-41.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3l96 96c12.5 12.5 32.8 12.5 45.3 0l96-96c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L256 242.7 256 32zM64 320c-35.3 0-64 28.7-64 64l0 32c0 35.3 28.7 64 64 64l320 0c35.3 0 64-28.7 64-64l0-32c0-35.3-28.7-64-64-64l-46.9 0-56.6 56.6c-31.2 31.2-81.9 31.2-113.1 0L110.9 320 64 320zm304 56a24 24 0 1 1 0 48 24 24 0 1 1 0-48z"/></symbol>
+    <symbol id="fa-file-pdf" viewBox="0 0 576 512"><path fill="currentColor" d="M96 0C60.7 0 32 28.7 32 64l0 384c0 35.3 28.7 64 64 64l80 0 0-112c0-35.3 28.7-64 64-64l176 0 0-165.5c0-17-6.7-33.3-18.7-45.3L290.7 18.7C278.7 6.7 262.5 0 245.5 0L96 0zM357.5 176L264 176c-13.3 0-24-10.7-24-24L240 58.5 357.5 176zM240 380c-11 0-20 9-20 20l0 128c0 11 9 20 20 20s20-9 20-20l0-28 12 0c33.1 0 60-26.9 60-60s-26.9-60-60-60l-32 0zm32 80l-12 0 0-40 12 0c11 0 20 9 20 20s-9 20-20 20zm96-80c-11 0-20 9-20 20l0 128c0 11 9 20 20 20l32 0c28.7 0 52-23.3 52-52l0-64c0-28.7-23.3-52-52-52l-32 0zm20 128l0-88 12 0c6.6 0 12 5.4 12 12l0 64c0 6.6-5.4 12-12 12l-12 0zm88-108l0 128c0 11 9 20 20 20s20-9 20-20l0-44 28 0c11 0 20-9 20-20s-9-20-20-20l-28 0 0-24 28 0c11 0 20-9 20-20s-9-20-20-20l-48 0c-11 0-20 9-20 20z"/></symbol>
+    <symbol id="fa-book-open" viewBox="0 0 512 512"><path fill="currentColor" d="M256 141.3l0 309.3 .5-.2C311.1 427.7 369.7 416 428.8 416l19.2 0 0-320-19.2 0c-42.2 0-84.1 8.4-123.1 24.6-16.8 7-33.4 13.9-49.7 20.7zM230.9 61.5L256 72 281.1 61.5C327.9 42 378.1 32 428.8 32L464 32c26.5 0 48 21.5 48 48l0 352c0 26.5-21.5 48-48 48l-35.2 0c-50.7 0-100.9 10-147.7 29.5l-12.8 5.3c-7.9 3.3-16.7 3.3-24.6 0l-12.8-5.3C184.1 490 133.9 480 83.2 480L48 480c-26.5 0-48-21.5-48-48L0 80C0 53.5 21.5 32 48 32l35.2 0c50.7 0 100.9 10 147.7 29.5z"/></symbol>
+    <symbol id="fa-scissors" viewBox="0 0 512 512"><path fill="currentColor" d="M192 256l-39.5 39.5c-12.6-4.9-26.2-7.5-40.5-7.5-61.9 0-112 50.1-112 112s50.1 112 112 112 112-50.1 112-112c0-14.3-2.7-27.9-7.5-40.5L499.2 76.8c7.1-7.1 7.1-18.5 0-25.6-28.3-28.3-74.1-28.3-102.4 0L256 192 216.5 152.5c4.9-12.6 7.5-26.2 7.5-40.5 0-61.9-50.1-112-112-112S0 50.1 0 112 50.1 224 112 224c14.3 0 27.9-2.7 40.5-7.5L192 256zm97.9 97.9L396.8 460.8c28.3 28.3 74.1 28.3 102.4 0 7.1-7.1 7.1-18.5 0-25.6l-145.3-145.3-64 64zM64 112a48 48 0 1 1 96 0 48 48 0 1 1 -96 0zm48 240a48 48 0 1 1 0 96 48 48 0 1 1 0-96z"/></symbol>
+    <symbol id="fa-copy" viewBox="0 0 448 512"><path fill="currentColor" d="M192 0c-35.3 0-64 28.7-64 64l0 256c0 35.3 28.7 64 64 64l192 0c35.3 0 64-28.7 64-64l0-200.6c0-17.4-7.1-34.1-19.7-46.2L370.6 17.8C358.7 6.4 342.8 0 326.3 0L192 0zM64 128c-35.3 0-64 28.7-64 64L0 448c0 35.3 28.7 64 64 64l192 0c35.3 0 64-28.7 64-64l0-16-64 0 0 16-192 0 0-256 16 0 0-64-16 0z"/></symbol>
+    <symbol id="fa-paste" viewBox="0 0 512 512"><path fill="currentColor" d="M64 0C28.7 0 0 28.7 0 64L0 384c0 35.3 28.7 64 64 64l112 0 0-224c0-61.9 50.1-112 112-112l64 0 0-48c0-35.3-28.7-64-64-64L64 0zM248 112l-144 0c-13.3 0-24-10.7-24-24s10.7-24 24-24l144 0c13.3 0 24 10.7 24 24s-10.7 24-24 24zm40 48c-35.3 0-64 28.7-64 64l0 224c0 35.3 28.7 64 64 64l160 0c35.3 0 64-28.7 64-64l0-165.5c0-17-6.7-33.3-18.7-45.3l-58.5-58.5c-12-12-28.3-18.7-45.3-18.7L288 160z"/></symbol>
+    <symbol id="fa-moon" viewBox="0 0 512 512"><path fill="currentColor" d="M256 0C114.6 0 0 114.6 0 256S114.6 512 256 512c68.8 0 131.3-27.2 177.3-71.4 7.3-7 9.4-17.9 5.3-27.1s-13.7-14.9-23.8-14.1c-4.9 .4-9.8 .6-14.8 .6-101.6 0-184-82.4-184-184 0-72.1 41.5-134.6 102.1-164.8 9.1-4.5 14.3-14.3 13.1-24.4S322.6 8.5 312.7 6.3C294.4 2.2 275.4 0 256 0z"/></symbol>
+    <symbol id="fa-sun" viewBox="0 0 576 512"><path fill="currentColor" d="M288-32c8.4 0 16.3 4.4 20.6 11.7L364.1 72.3 468.9 46c8.2-2 16.9 .4 22.8 6.3S500 67 498 75.1l-26.3 104.7 92.7 55.5c7.2 4.3 11.7 12.2 11.7 20.6s-4.4 16.3-11.7 20.6L471.7 332.1 498 436.8c2 8.2-.4 16.9-6.3 22.8S477 468 468.9 466l-104.7-26.3-55.5 92.7c-4.3 7.2-12.2 11.7-20.6 11.7s-16.3-4.4-20.6-11.7L211.9 439.7 107.2 466c-8.2 2-16.8-.4-22.8-6.3S76 445 78 436.8l26.2-104.7-92.6-55.5C4.4 272.2 0 264.4 0 256s4.4-16.3 11.7-20.6L104.3 179.9 78 75.1c-2-8.2 .3-16.8 6.3-22.8S99 44 107.2 46l104.7 26.2 55.5-92.6 1.8-2.6c4.5-5.7 11.4-9.1 18.8-9.1zm0 144a144 144 0 1 0 0 288 144 144 0 1 0 0-288zm0 240a96 96 0 1 1 0-192 96 96 0 1 1 0 192z"/></symbol>
+    <symbol id="fa-circle-info" viewBox="0 0 512 512"><path fill="currentColor" d="M256 512a256 256 0 1 0 0-512 256 256 0 1 0 0 512zM224 160a32 32 0 1 1 64 0 32 32 0 1 1 -64 0zm-8 64l48 0c13.3 0 24 10.7 24 24l0 88 8 0c13.3 0 24 10.7 24 24s-10.7 24-24 24l-80 0c-13.3 0-24-10.7-24-24s10.7-24 24-24l24 0 0-64-24 0c-13.3 0-24-10.7-24-24s10.7-24 24-24z"/></symbol>
+    <symbol id="fa-gear" viewBox="0 0 512 512"><path fill="currentColor" d="M195.1 9.5C198.1-5.3 211.2-16 226.4-16l59.8 0c15.2 0 28.3 10.7 31.3 25.5L332 79.5c14.1 6 27.3 13.7 39.3 22.8l67.8-22.5c14.4-4.8 30.2 1.2 37.8 14.4l29.9 51.8c7.6 13.2 4.9 29.8-6.5 39.9L447 233.3c.9 7.4 1.3 15 1.3 22.7s-.5 15.3-1.3 22.7l53.4 47.5c11.4 10.1 14 26.8 6.5 39.9l-29.9 51.8c-7.6 13.1-23.4 19.2-37.8 14.4l-67.8-22.5c-12.1 9.1-25.3 16.7-39.3 22.8l-14.4 69.9c-3.1 14.9-16.2 25.5-31.3 25.5l-59.8 0c-15.2 0-28.3-10.7-31.3-25.5l-14.4-69.9c-14.1-6-27.2-13.7-39.3-22.8L73.5 432.3c-14.4 4.8-30.2-1.2-37.8-14.4L5.8 366.1c-7.6-13.2-4.9-29.8 6.5-39.9l53.4-47.5c-.9-7.4-1.3-15-1.3-22.7s.5-15.3 1.3-22.7L12.3 185.8c-11.4-10.1-14-26.8-6.5-39.9L35.7 94.1c7.6-13.2 23.4-19.2 37.8-14.4l67.8 22.5c12.1-9.1 25.3-16.7 39.3-22.8L195.1 9.5zM256.3 336a80 80 0 1 0 -.6-160 80 80 0 1 0 .6 160z"/></symbol>
+    <symbol id="fa-pen" viewBox="0 0 512 512"><path fill="currentColor" d="M352.9 21.2L308 66.1 445.9 204 490.8 159.1C504.4 145.6 512 127.2 512 108s-7.6-37.6-21.2-51.1L455.1 21.2C441.6 7.6 423.2 0 404 0s-37.6 7.6-51.1 21.2zM274.1 100L58.9 315.1c-10.7 10.7-18.5 24.1-22.6 38.7L.9 481.6c-2.3 8.3 0 17.3 6.2 23.4s15.1 8.5 23.4 6.2l127.8-35.5c14.6-4.1 27.9-11.8 38.7-22.6L412 237.9 274.1 100z"/></symbol>
+    <symbol id="fa-headphones" viewBox="0 0 448 512"><path fill="currentColor" d="M64 224c0-88.4 71.6-160 160-160s160 71.6 160 160l0 37.5c-10-3.5-20.8-5.5-32-5.5l-16 0c-26.5 0-48 21.5-48 48l0 128c0 26.5 21.5 48 48 48l16 0c53 0 96-43 96-96l0-160C448 100.3 347.7 0 224 0S0 100.3 0 224L0 384c0 53 43 96 96 96l16 0c26.5 0 48-21.5 48-48l0-128c0-26.5-21.5-48-48-48l-16 0c-11.2 0-22 1.9-32 5.5L64 224z"/></symbol>
+    <symbol id="fa-check-double" viewBox="0 0 384 512"><path fill="currentColor" d="M249.9 66.8c10.4-14.3 7.2-34.3-7.1-44.7s-34.3-7.2-44.7 7.1l-106 145.7-37.5-37.5c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3l64 64c6.6 6.6 15.8 10 25.1 9.3s17.9-5.5 23.4-13.1l128-176zm128 136c10.4-14.3 7.2-34.3-7.1-44.7s-34.3-7.2-44.7 7.1l-170 233.7-69.5-69.5c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3l96 96c6.6 6.6 15.8 10 25.1 9.3s17.9-5.5 23.4-13.1l192-264z"/></symbol>
+    <symbol id="fa-magnifying-glass-plus" viewBox="0 0 512 512"><path fill="currentColor" d="M416 208c0 45.9-14.9 88.3-40 122.7L502.6 457.4c12.5 12.5 12.5 32.8 0 45.3s-32.8 12.5-45.3 0L330.7 376C296.3 401.1 253.9 416 208 416 93.1 416 0 322.9 0 208S93.1 0 208 0 416 93.1 416 208zM208 112c-13.3 0-24 10.7-24 24l0 48-48 0c-13.3 0-24 10.7-24 24s10.7 24 24 24l48 0 0 48c0 13.3 10.7 24 24 24s24-10.7 24-24l0-48 48 0c13.3 0 24-10.7 24-24s-10.7-24-24-24l-48 0 0-48c0-13.3-10.7-24-24-24z"/></symbol>
+    <symbol id="fa-magnifying-glass-minus" viewBox="0 0 512 512"><path fill="currentColor" d="M416 208c0 45.9-14.9 88.3-40 122.7L502.6 457.4c12.5 12.5 12.5 32.8 0 45.3s-32.8 12.5-45.3 0L330.7 376C296.3 401.1 253.9 416 208 416 93.1 416 0 322.9 0 208S93.1 0 208 0 416 93.1 416 208zM136 184c-13.3 0-24 10.7-24 24s10.7 24 24 24l144 0c13.3 0 24-10.7 24-24s-10.7-24-24-24l-144 0z"/></symbol>
+  </svg>
+  <header class="topbar">
+    <div class="menubar">
+      <a id="brand-pill" class="brand-pill" href="#about" title="Σχετικά">
+        <img src="icons/icon.svg" alt="" width="22" height="22">
+        <span id="brand-name"></span>
+        <span id="brand-ver" class="brand-ver"></span>
+      </a>
+
+      <div class="menu-wrap mob-hide">
+        <button id="btn-menu-file" class="menu-btn" type="button" data-menu="menu-file">Αρχείο ▾</button>
+        <div id="menu-file" class="menu-popover menu-drop">
+          <button id="btn-new-empty" class="menu-item" type="button"><span class="mi-main"><svg class="fa-ico" aria-hidden="true"><use href="#fa-file"></use></svg><span>Νέο κενό</span></span></button>
+          <button id="btn-open" class="menu-item" type="button"><span class="mi-main"><svg class="fa-ico" aria-hidden="true"><use href="#fa-folder-open"></use></svg><span>Άνοιγμα (.abc / κείμενο)…</span></span></button>
+          <div class="menu-sep"></div>
+          <div class="menu-subhead"><svg class="fa-ico" aria-hidden="true"><use href="#fa-book-open"></use></svg><span>Παραδείγματα</span></div>
+          <button id="btn-ex-1" class="menu-item menu-indent" type="button"><span class="mi-main"><span>Υπόδειγμα 1 — Μία φωνή</span></span></button>
+          <button id="btn-ex-2" class="menu-item menu-indent" type="button"><span class="mi-main"><span>Υπόδειγμα 2 — Πιάνο (Σολ και Φα)</span></span></button>
+          <div class="menu-sep"></div>
+          <button id="btn-export-abc" class="menu-item" type="button"><span class="mi-main"><svg class="fa-ico" aria-hidden="true"><use href="#fa-download"></use></svg><span>Αποθήκευση .abc</span></span></button>
+          <button id="btn-export-pdf" class="menu-item" type="button"><span class="mi-main"><svg class="fa-ico" aria-hidden="true"><use href="#fa-file-pdf"></use></svg><span>Εκτύπωση σε PDF</span></span><span class="kbd">Ctrl+P</span></button>
+          <button id="btn-save" class="menu-item" type="button"><span class="mi-main"><svg class="fa-ico" aria-hidden="true"><use href="#fa-code"></use></svg><span>Προβολή ABC…</span></span></button>
+        </div>
+      </div>
+
+      <div class="menu-wrap mob-hide">
+        <button id="btn-menu-edit" class="menu-btn" type="button" data-menu="menu-edit">Επεξεργασία ▾</button>
+        <div id="menu-edit" class="menu-popover menu-drop">
+          <button id="btn-undo-menu" class="menu-item" type="button"><span class="mi-main"><svg class="fa-ico" aria-hidden="true"><use href="#fa-rotate-left"></use></svg><span>Αναίρεση</span></span><span class="kbd">Ctrl+Z</span></button>
+          <button id="btn-redo-menu" class="menu-item" type="button"><span class="mi-main"><svg class="fa-ico" aria-hidden="true"><use href="#fa-rotate-right"></use></svg><span>Επανάληψη</span></span><span class="kbd">Ctrl+Y</span></button>
+          <div class="menu-sep"></div>
+          <button id="btn-cut-menu" class="menu-item" type="button"><span class="mi-main"><svg class="fa-ico" aria-hidden="true"><use href="#fa-scissors"></use></svg><span>Αποκοπή</span></span><span class="kbd">Ctrl+X</span></button>
+          <button id="btn-copy-menu" class="menu-item" type="button"><span class="mi-main"><svg class="fa-ico" aria-hidden="true"><use href="#fa-copy"></use></svg><span>Αντιγραφή</span></span><span class="kbd">Ctrl+C</span></button>
+          <button id="btn-paste-menu" class="menu-item" type="button"><span class="mi-main"><svg class="fa-ico" aria-hidden="true"><use href="#fa-paste"></use></svg><span>Επικόλληση</span></span><span class="kbd">Ctrl+V</span></button>
+          <button id="btn-select-all-menu" class="menu-item" type="button"><span class="mi-main"><svg class="fa-ico" aria-hidden="true"><use href="#fa-check-double"></use></svg><span>Επιλογή όλων</span></span><span class="kbd">Ctrl+A</span></button>
+          <div class="menu-sep"></div>
+          <button id="btn-rebar-menu" class="menu-item" type="button"><span class="mi-main"><svg class="fa-ico" aria-hidden="true"><use href="#fa-ruler-horizontal"></use></svg><span>Χωρισμός σε μέτρα</span></span></button>
+          <button id="btn-toggle-abc-menu" class="menu-item" type="button"><span class="mi-main"><svg class="fa-ico" aria-hidden="true"><use href="#fa-code"></use></svg><span>Κώδικας ABC (Πιάνο ↔ ABC)</span></span></button>
+        </div>
+      </div>
+
+      <div class="menu-wrap mob-hide">
+        <button id="btn-menu-settings" class="menu-btn" type="button" data-menu="menu-settings">Ρυθμίσεις ▾</button>
+        <div id="menu-settings" class="menu-popover menu-drop">
+          <div class="menu-row">
+            <span>Ονόματα νοτών</span>
+            <div class="seg-switch" id="settings-solfege-seg">
+              <button type="button" data-sol="el" class="is-active">Ντο-Ρε-Μι</button>
+              <button type="button" data-sol="en">C-D-E</button>
+            </div>
+          </div>
+          <div class="menu-row">
+            <span>Ήχος</span>
+            <select id="sel-sound" class="ctl-select compact-sel" aria-label="Ήχος οργάνου">
+              <option value="piano">Πιάνο</option>
+              <option value="guitar">Κιθάρα</option>
+              <option value="bouzouki">Μπουζούκι</option>
+              <option value="violin">Βιολί / Λύρα</option>
+              <option value="accordion">Ακορντεόν</option>
+            </select>
+          </div>
+          <div class="menu-sep"></div>
+          <div class="menu-row">
+            <span>Θέμα</span>
+            <div class="seg-switch" id="settings-theme-seg">
+              <button type="button" data-theme="slate" class="is-active">Slate</button>
+              <button id="btn-theme" type="button" data-theme="dark">Σκούρο</button>
+              <button type="button" data-theme="light">Φωτεινό</button>
+            </div>
+          </div>
+          <button id="btn-shortcuts" class="menu-item" type="button"><span class="mi-main"><svg class="fa-ico" aria-hidden="true"><use href="#fa-keyboard"></use></svg><span>Συντομεύσεις πληκτρολογίου</span></span></button>
+        </div>
+      </div>
+
+      <div class="menu-wrap mob-hide">
+        <button id="btn-menu-help" class="menu-btn" type="button" data-menu="menu-help">Βοήθεια ▾</button>
+        <div id="menu-help" class="menu-popover menu-drop">
+          <button id="btn-about" class="menu-item" type="button"><span class="mi-main"><svg class="fa-ico" aria-hidden="true"><use href="#fa-circle-info"></use></svg><span>Σχετικά</span></span></button>
+          <a id="btn-feedback" class="menu-item" href="#" target="_blank" rel="noopener" style="display:none;"><span class="mi-main"><svg class="fa-ico" aria-hidden="true"><use href="#fa-comment"></use></svg><span>Πες τη γνώμη σου</span></span></a>
+        </div>
+      </div>
+    </div>
+
+    <div class="transport-group">
+      <button id="btn-play-all" class="btn btn-primary" type="button" title="Αναπαραγωγή από την αρχή" aria-label="Αναπαραγωγή από την αρχή"><svg class="fa-ico" aria-hidden="true"><use href="#fa-play"></use></svg><span class="hide-narrow-lbl">Όλο</span></button>
+      <button id="btn-play-cursor" class="btn mob-hide" type="button" title="Αναπαραγωγή από την επιλεγμένη νότα" aria-label="Αναπαραγωγή από την επιλεγμένη νότα"><svg class="fa-ico" aria-hidden="true"><use href="#fa-forward-step"></use></svg><span class="hide-narrow-lbl">Από εδώ</span></button>
+      <button id="btn-stop" class="btn" type="button" disabled title="Στοπ" aria-label="Στοπ"><svg class="fa-ico" aria-hidden="true"><use href="#fa-stop"></use></svg></button>
+      <span class="topbar-sep mob-hide" aria-hidden="true"></span>
+      <button id="btn-undo" class="btn" type="button" title="Αναίρεση (Ctrl+Z)" aria-label="Αναίρεση"><svg class="fa-ico" aria-hidden="true"><use href="#fa-rotate-left"></use></svg></button>
+      <button id="btn-redo" class="btn" type="button" title="Επανάληψη (Ctrl+Y)" aria-label="Επανάληψη"><svg class="fa-ico" aria-hidden="true"><use href="#fa-rotate-right"></use></svg></button>
+      <a id="btn-feedback-top" class="btn mob-hide" href="#" target="_blank" rel="noopener" title="Πες τη γνώμη σου" style="display:none;text-decoration:none;"><svg class="fa-ico" aria-hidden="true"><use href="#fa-comment"></use></svg><span class="fb-long">Πες τη γνώμη σου</span><span class="fb-short">Γνώμη</span></a>
+
+      <div class="menu-wrap mobile-only">
+        <button id="btn-mob-menu" class="btn" type="button" data-menu="mob-menu-pop" title="Μενού" aria-label="Μενού"><svg class="fa-ico" aria-hidden="true"><use href="#fa-bars"></use></svg></button>
+        <div id="mob-menu-pop" class="menu-popover menu-drop menu-drop-right">
+          <button id="btn-new-empty-mob" class="menu-item" type="button"><span class="mi-main"><svg class="fa-ico" aria-hidden="true"><use href="#fa-file"></use></svg><span>Νέο κενό</span></span></button>
+          <button id="btn-open-mob" class="menu-item" type="button"><span class="mi-main"><svg class="fa-ico" aria-hidden="true"><use href="#fa-folder-open"></use></svg><span>Άνοιγμα…</span></span></button>
+          <div class="menu-sep"></div>
+          <div class="menu-subhead"><svg class="fa-ico" aria-hidden="true"><use href="#fa-book-open"></use></svg><span>Παραδείγματα</span></div>
+          <button id="btn-ex-1-mob" class="menu-item menu-indent" type="button"><span class="mi-main"><span>Υπόδειγμα 1 — Μία φωνή</span></span></button>
+          <button id="btn-ex-2-mob" class="menu-item menu-indent" type="button"><span class="mi-main"><span>Υπόδειγμα 2 — Πιάνο</span></span></button>
+          <div class="menu-sep"></div>
+          <button id="btn-export-abc-mob" class="menu-item" type="button"><span class="mi-main"><svg class="fa-ico" aria-hidden="true"><use href="#fa-download"></use></svg><span>Αποθήκευση .abc</span></span></button>
+          <button id="btn-export-pdf-mob" class="menu-item" type="button"><span class="mi-main"><svg class="fa-ico" aria-hidden="true"><use href="#fa-file-pdf"></use></svg><span>Εκτύπωση σε PDF</span></span></button>
+          <button id="btn-save-mob" class="menu-item" type="button"><span class="mi-main"><svg class="fa-ico" aria-hidden="true"><use href="#fa-code"></use></svg><span>Προβολή ABC…</span></span></button>
+          <div class="menu-sep"></div>
+          <button id="btn-play-cursor-mob" class="menu-item" type="button"><span class="mi-main"><svg class="fa-ico" aria-hidden="true"><use href="#fa-forward-step"></use></svg><span>Αναπαραγωγή από εδώ</span></span></button>
+          <div class="menu-sep"></div>
+          <div class="menu-row">
+            <span>Νότες</span>
+            <div class="seg-switch" id="mob-solfege-seg">
+              <button type="button" data-sol="el" class="is-active">Ντο-Ρε-Μι</button>
+              <button type="button" data-sol="en">C-D-E</button>
+            </div>
+          </div>
+          <div class="menu-row">
+            <span>Ήχος</span>
+            <select id="sel-sound-mob" class="ctl-select compact-sel" aria-label="Ήχος οργάνου">
+              <option value="piano">Πιάνο</option>
+              <option value="guitar">Κιθάρα</option>
+              <option value="bouzouki">Μπουζούκι</option>
+              <option value="violin">Βιολί / Λύρα</option>
+              <option value="accordion">Ακορντεόν</option>
+            </select>
+          </div>
+          <div class="menu-row">
+            <span>Μεγέθυνση</span>
+            <div class="zoom-chip">
+              <button id="btn-zoom-out-mob" class="zoom-btn" type="button" title="Σμίκρυνση παρτιτούρας" aria-label="Σμίκρυνση παρτιτούρας"><svg class="fa-ico" aria-hidden="true"><use href="#fa-magnifying-glass-minus"></use></svg></button>
+              <button id="btn-zoom-reset-mob" class="zoom-val" type="button" title="Επαναφορά στο 100%" aria-label="Επαναφορά μεγέθυνσης στο 100%">100%</button>
+              <button id="btn-zoom-in-mob" class="zoom-btn" type="button" title="Μεγέθυνση παρτιτούρας" aria-label="Μεγέθυνση παρτιτούρας"><svg class="fa-ico" aria-hidden="true"><use href="#fa-magnifying-glass-plus"></use></svg></button>
+            </div>
+          </div>
+          <div class="menu-row">
+            <span>Θέμα</span>
+            <div class="seg-switch" id="mob-theme-seg">
+              <button type="button" data-theme="slate" class="is-active">Slate</button>
+              <button id="btn-theme-mob" type="button" data-theme="dark">Σκούρο</button>
+              <button type="button" data-theme="light">Φωτεινό</button>
+            </div>
+          </div>
+          <button id="btn-about-mob" class="menu-item" type="button"><span class="mi-main"><svg class="fa-ico" aria-hidden="true"><use href="#fa-circle-info"></use></svg><span>Σχετικά</span></span></button>
+          <a id="btn-feedback-mob" class="menu-item" href="#" target="_blank" rel="noopener" style="display:none;"><span class="mi-main"><svg class="fa-ico" aria-hidden="true"><use href="#fa-comment"></use></svg><span>Πες τη γνώμη σου</span></span></a>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="app-shell">
+    <div id="blank-line-banner" class="warn-banner" role="status">
+      <span id="blank-line-text"></span>
+      <button id="btn-fix-blank-lines" class="btn btn-primary" type="button">Αφαίρεση κενών γραμμών</button>
+    </div>
+
+    <div id="multi-tune-banner" class="info-banner" role="status">
+      <span id="multi-tune-text">Το κείμενο περιέχει περισσότερα από ένα κομμάτια (X:). Ο editor δουλεύει μόνο το πρώτο.</span>
+    </div>
+
+    <div id="warn-banner" class="warn-banner" role="status">
+      <span id="warn-text"></span>
+      <button id="btn-dismiss-warn" class="btn" type="button">Εντάξει</button>
+    </div>
+
+    <div id="key-info-banner" class="info-banner" role="status">
+      <span id="key-info-text"></span>
+      <div class="top-group">
+        <button id="btn-key-ok" class="btn" type="button">Εντάξει</button>
+        <button id="btn-key-undo" class="btn btn-primary" type="button">Αναίρεση</button>
+      </div>
+    </div>
+
+    <div class="score-col">
+      <div class="score-meta-bar" aria-label="Σταθερά παρτιτούρας">
+        <div class="score-title-row">
+          <input id="inp-title" class="score-title-inp" value="Παράδειγμα 2/4" placeholder="Τίτλος παρτιτούρας" aria-label="Τίτλος">
+          <input id="inp-composer" class="score-composer-inp" value="" placeholder="Συνθέτης (προαιρετικό)" aria-label="Συνθέτης">
+        </div>
+        <div class="meta-chips">
+          <label class="meta-chip">
+            <span class="chip-lbl">Μέτρο</span>
+            <select id="sel-meter" class="chip-sel" aria-label="Μέτρο">
+              <option value="2/4">2/4</option>
+              <option value="3/4">3/4 (Βαλς)</option>
+              <option value="tsamikos">3/4 (Τσάμικος)</option>
+              <option value="4/4">4/4</option>
+              <option value="7/8">7/8 (3+2+2)</option>
+              <option value="9/8-45">9/8 (4+5)</option>
+              <option value="9/8-2223">9/8 (2+2+2+3)</option>
+              <option value="none">Χωρίς μέτρο</option>
+            </select>
+          </label>
+          <label class="meta-chip">
+            <span class="chip-lbl">Τόνος</span>
+            <select id="sel-key" class="chip-sel" aria-label="Τονικότητα">
+              <option value="">Χωρίς τόνο</option>
+              <optgroup label="Ελάσσονες">
+                <option value="Am">Am (Λα ελ.)</option>
+                <option value="Em">Em (Μι ελ.)</option>
+                <option value="Bm">Bm (Σι ελ.)</option>
+                <option value="F#m">F#m (Φα♯ ελ.)</option>
+                <option value="C#m">C#m (Ντο♯ ελ.)</option>
+                <option value="Dm" selected>Dm (Ρε ελ.)</option>
+                <option value="Gm">Gm (Σολ ελ.)</option>
+                <option value="Cm">Cm (Ντο ελ.)</option>
+                <option value="Fm">Fm (Φα ελ.)</option>
+              </optgroup>
+              <optgroup label="Μείζονες">
+                <option value="C">C (Ντο)</option>
+                <option value="G">G (Σολ)</option>
+                <option value="D">D (Ρε)</option>
+                <option value="A">A (Λα)</option>
+                <option value="E">E (Μι)</option>
+                <option value="F">F (Φα)</option>
+                <option value="Bb">Bb (Σι♭)</option>
+                <option value="Eb">Eb (Μι♭)</option>
+                <option value="Ab">Ab (Λα♭)</option>
+              </optgroup>
+            </select>
+          </label>
+          <label class="meta-chip">
+            <span class="chip-lbl">Πεντάγραμμο</span>
+            <select id="sel-staff" class="chip-sel" aria-label="Πεντάγραμμο">
+              <option value="treble" selected>Σολ</option>
+              <option value="bass-8">Φα (μπάσο)</option>
+              <option value="bass">Φα</option>
+              <option value="treble-8">Σολ 8 (κιθ/μπ)</option>
+              <option value="grand">Πιάνο (2 γρ.)</option>
+            </select>
+          </label>
+          <div class="popover-anchor">
+            <button id="btn-tempo" class="meta-chip chip-btn" type="button" title="Ταχύτητα">♩=105</button>
+            <div id="tempo-popover" class="menu-popover">
+              <label class="tempo-pop-row">
+                <span>Ταχύτητα: <strong id="lbl-bpm">105</strong> BPM</span>
+                <input id="rng-bpm" type="range" min="40" max="240" value="105">
+              </label>
+            </div>
+          </div>
+          <label class="meta-chip">
+            <span class="chip-lbl">Άρση</span>
+            <select id="sel-pickup" class="chip-sel" aria-label="Άρση">
+              <option value="0">Χωρίς</option>
+              <option value="0.125">1/8</option>
+              <option value="0.25">1/4</option>
+              <option value="0.375">3/8</option>
+              <option value="0.5">1/2</option>
+              <option value="0.75">3/4</option>
+            </select>
+          </label>
+          <label class="meta-chip">
+            <span class="chip-lbl">Ταμπλατούρα</span>
+            <select id="sel-tab" class="chip-sel" aria-label="Ταμπλατούρα">
+              <option value="none" selected>Καμία</option>
+              <option value="bouzouki4">Μπουζούκι 4χ</option>
+              <option value="bouzouki3">Μπουζούκι 3χ</option>
+              <option value="guitar">Κιθάρα</option>
+              <option value="bass4">Μπάσο 4χ</option>
+              <option value="baglamas">Μπαγλαμάς</option>
+            </select>
+          </label>
+          <div class="meta-chip zoom-chip" role="group" aria-label="Μεγέθυνση παρτιτούρας">
+            <button id="btn-zoom-out" class="zoom-btn" type="button" title="Σμίκρυνση παρτιτούρας" aria-label="Σμίκρυνση παρτιτούρας"><svg class="fa-ico" aria-hidden="true"><use href="#fa-magnifying-glass-minus"></use></svg></button>
+            <button id="btn-zoom-reset" class="zoom-val" type="button" title="Επαναφορά στο 100%" aria-label="Επαναφορά μεγέθυνσης στο 100%">100%</button>
+            <button id="btn-zoom-in" class="zoom-btn" type="button" title="Μεγέθυνση παρτιτούρας" aria-label="Μεγέθυνση παρτιτούρας"><svg class="fa-ico" aria-hidden="true"><use href="#fa-magnifying-glass-plus"></use></svg></button>
+          </div>
+        </div>
+      </div>
+
+      <div id="score-scroll" class="score-scroll">
+        <div id="abc-paper" class="abc-paper"></div>
+        <div id="score-meta" class="score-meta"></div>
+      </div>
+    </div>
+
+    <section class="dock" id="piano-dock" aria-label="Εισαγωγή νοτών &amp; Τερματικό ABC">
+      <div id="dock-resizer" class="dock-resizer" title="Σύρε για αλλαγή ύψους"></div>
+      <div id="repeat-popover" class="menu-popover repeat-pop">
+        <button class="menu-item" type="button" data-rep="start">‖: Αρχή επανάληψης</button>
+        <button class="menu-item" type="button" data-rep="end">:‖ Τέλος επανάληψης</button>
+        <button class="menu-item" type="button" data-rep="v1">1η κατάληξη ([1)</button>
+        <button class="menu-item" type="button" data-rep="v2">2η κατάληξη ([2)</button>
+        <button class="menu-item" type="button" data-rep="vend">Τέλος κατάληξης (||)</button>
+      </div>
+
+      <div class="dock-row" id="insert-bar">
+        <div class="dock-group">
+          <div class="seg-switch" id="dock-mode-seg" aria-label="Λειτουργία κάτω ζώνης">
+            <button type="button" data-dock-mode="piano" class="is-active" title="Πιάνο"><svg class="fa-ico" aria-hidden="true"><use href="#fa-keyboard"></use></svg><span>Πιάνο</span></button>
+            <button type="button" data-dock-mode="abc" title="Κώδικας ABC"><svg class="fa-ico" aria-hidden="true"><use href="#fa-code"></use></svg><span>ABC</span></button>
+          </div>
+          <div class="seg-switch practice-switch" id="dock-practice-seg" aria-label="Τρόπος εισαγωγής πιάνου">
+            <button type="button" data-input-mode="write" class="is-active" title="Εισαγωγή νοτών (Space)"><svg class="fa-ico" aria-hidden="true"><use href="#fa-pen"></use></svg><span>Εισαγωγή</span></button>
+            <button type="button" data-input-mode="practice" title="Δοκιμαστικό παίξιμο — δεν γράφει (Space)"><svg class="fa-ico" aria-hidden="true"><use href="#fa-headphones"></use></svg><span>Δοκιμή</span></button>
+          </div>
+          <div class="seg-switch hand-switch" id="dock-voice-seg" style="display:none;" aria-label="Χέρι πιάνου">
+            <button type="button" data-voice="1">Αριστερό</button>
+            <button type="button" data-voice="0" class="is-active">Δεξί</button>
+          </div>
+          <span class="dock-sep" aria-hidden="true"></span>
+          <button id="btn-rest" class="btn btn-sm" type="button" title="Εισαγωγή παύσης (0)">Παύση</button>
+          <button id="btn-triplet" class="btn btn-sm" type="button" title="Τρίηχο (επόμενες 3 νότες)" aria-label="Τρίηχο">3</button>
+          <button id="btn-repeat" class="btn btn-sm" type="button" title="Επαναλήψεις &amp; Καταλήξεις" aria-label="Επαναλήψεις και καταλήξεις"><svg class="fa-ico" aria-hidden="true"><use href="#fa-repeat"></use></svg><span>▾</span></button>
+          <button id="btn-part-modal" class="btn btn-sm" type="button" title="Ετικέτα μέρους" aria-label="Ετικέτα μέρους"><svg class="fa-ico" aria-hidden="true"><use href="#fa-tag"></use></svg><span>Μέρος</span></button>
+          <button id="btn-chord-modal" class="btn btn-sm" type="button" title="Συγχορδία στην επιλεγμένη νότα">Συγχορδία</button>
+          <button id="btn-manual-bar" class="btn btn-sm" type="button" title="Εισαγωγή διαστολής μέτρου" aria-label="Διαστολή μέτρου">|</button>
+          <button id="btn-rebar-bars" class="btn btn-sm" type="button" title="Όλα τα μέτρα είναι σωστά"><span id="rebar-dot" class="rebar-dot is-ok" aria-hidden="true"></span><svg class="fa-ico" aria-hidden="true"><use href="#fa-ruler-horizontal"></use></svg><span>Χωρισμός σε μέτρα</span></button>
+        </div>
+
+        <div class="dock-group sel-inline" id="selection-bar">
+          <strong id="sel-label" class="sel-lbl">—</strong>
+          <button id="btn-pitch-up" class="btn btn-sm" type="button" title="Ημιτόνιο πάνω (↑)" aria-label="Ημιτόνιο πάνω"><svg class="fa-ico" aria-hidden="true"><use href="#fa-arrow-up"></use></svg></button>
+          <button id="btn-pitch-down" class="btn btn-sm" type="button" title="Ημιτόνιο κάτω (↓)" aria-label="Ημιτόνιο κάτω"><svg class="fa-ico" aria-hidden="true"><use href="#fa-arrow-down"></use></svg></button>
+          <button id="btn-dur-dec" class="btn btn-sm" type="button" title="Μικρότερη αξία (Shift+↓)" aria-label="Μικρότερη αξία"><svg class="fa-ico" aria-hidden="true"><use href="#fa-minus"></use></svg></button>
+          <button id="btn-dur-inc" class="btn btn-sm" type="button" title="Μεγαλύτερη αξία (Shift+↑)" aria-label="Μεγαλύτερη αξία"><svg class="fa-ico" aria-hidden="true"><use href="#fa-plus"></use></svg></button>
+          <button id="btn-dur-dot" class="btn btn-sm" type="button" title="Παρεστιγμένο (.)" aria-label="Παρεστιγμένο">•</button>
+          <button id="btn-acc-sharp" class="btn btn-sm" type="button" title="Δίεση (♯)" aria-label="Δίεση">♯</button>
+          <button id="btn-acc-flat" class="btn btn-sm" type="button" title="Ύφεση (♭)" aria-label="Ύφεση">♭</button>
+          <button id="btn-acc-nat" class="btn btn-sm" type="button" title="Φυσική (♮)" aria-label="Φυσική">♮</button>
+          <button id="btn-delete-note" class="btn btn-sm btn-danger" type="button" title="Διαγραφή (Del)" aria-label="Διαγραφή"><svg class="fa-ico" aria-hidden="true"><use href="#fa-trash"></use></svg></button>
+        </div>
+      </div>
+
+      <div class="piano-wrap" id="piano-wrap">
+        <div id="practice-banner" class="practice-banner" role="status" aria-live="polite">
+          <svg class="fa-ico" aria-hidden="true"><use href="#fa-headphones"></use></svg>
+          <span>Δοκιμή — δεν γράφει (πάτα Space για εισαγωγή)</span>
+        </div>
+        <div class="piano-octave-bar" id="piano-octave-bar" title="Σύρε δεξιά-αριστερά για αλλαγή οκτάβας">
+          <button id="btn-oct-left" class="oct-arrow" type="button" title="Χαμηλότερη οκτάβα" aria-label="Χαμηλότερη οκτάβα"><svg class="fa-ico" aria-hidden="true"><use href="#fa-chevron-left"></use></svg></button>
+          <div class="piano-oct-track" id="piano-oct-track">
+            <div class="piano-oct-thumb" id="piano-oct-thumb">
+              <span id="lbl-oct-range">Ντο3 – Σι5</span>
+            </div>
+          </div>
+          <button id="btn-oct-right" class="oct-arrow" type="button" title="Ψηλότερη οκτάβα" aria-label="Ψηλότερη οκτάβα"><svg class="fa-ico" aria-hidden="true"><use href="#fa-chevron-right"></use></svg></button>
+        </div>
+        <div class="piano-scroll" id="piano-scroll">
+          <div class="piano-inner" id="piano-inner">
+            <div class="piano-whites" id="piano-whites"></div>
+            <div class="piano-blacks" id="piano-blacks"></div>
+          </div>
+        </div>
+      </div>
+
+      <div id="abc-terminal-wrap" class="abc-terminal-wrap" style="display:none;">
+        <div id="abc-diagnostics" class="abc-diagnostics"></div>
+        <div class="abc-editor-box">
+          <pre id="abc-line-numbers" class="abc-line-numbers" aria-hidden="true">1</pre>
+          <textarea id="abc-text-editor" class="abc-text-editor" spellcheck="false" aria-label="Τερματικό ABC"></textarea>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="note-context-menu" class="note-context-menu" role="menu" aria-label="Επεξεργασία νότας">
+    <div class="ctx-head">
+      <strong id="ctx-note-title">Νότα</strong>
+      <button id="btn-ctx-close" class="ctx-close" type="button" aria-label="Κλείσιμο">✕</button>
+    </div>
+    <div class="ctx-label">Αξία (32ο → Ολόκληρο · 6–1, . · Shift+↑/↓)</div>
+    <div class="ctx-row">
+      <button class="ctx-btn" data-ctx-dur="0.03125" type="button" title="32ο (6)" aria-label="Τριακοστό δεύτερο">32<span>6</span></button>
+      <button class="ctx-btn" data-ctx-dur="0.0625" type="button" title="16ο (5)" aria-label="Δέκατο έκτο">♬<span>5</span></button>
+      <button class="ctx-btn" data-ctx-dur="0.125" type="button" title="Όγδοο (4)" aria-label="Όγδοο">♪<span>4</span></button>
+      <button class="ctx-btn" data-ctx-dur="0.25" type="button" title="Τέταρτο (3)" aria-label="Τέταρτο">♩<span>3</span></button>
+      <button class="ctx-btn" data-ctx-dur="0.5" type="button" title="Μισό (2)" aria-label="Μισό">𝅗𝅥<span>2</span></button>
+      <button class="ctx-btn" data-ctx-dur="1" type="button" title="Ολόκληρο (1)" aria-label="Ολόκληρο">𝅝<span>1</span></button>
+      <button class="ctx-btn" data-ctx-dot="1" type="button" title="Παρεστιγμένο (.)" aria-label="Παρεστιγμένο">•<span>.</span></button>
+    </div>
+    <div class="ctx-row">
+      <button class="ctx-btn ctx-wide" data-ctx-act="dur-dec" type="button" title="Μικρότερη αξία (Shift+↓)" aria-label="Μικρότερη αξία"><svg class="fa-ico" aria-hidden="true"><use href="#fa-minus"></use></svg><span>Shift+↓</span></button>
+      <button class="ctx-btn ctx-wide" data-ctx-act="dur-inc" type="button" title="Μεγαλύτερη αξία (Shift+↑)" aria-label="Μεγαλύτερη αξία"><svg class="fa-ico" aria-hidden="true"><use href="#fa-plus"></use></svg><span>Shift+↑</span></button>
+    </div>
+    <div class="ctx-label">Ύψος &amp; Αλλοίωση</div>
+    <div class="ctx-row">
+      <button class="ctx-btn" data-ctx-act="up" type="button" title="Ημιτόνιο πάνω (↑)" aria-label="Ημιτόνιο πάνω"><svg class="fa-ico" aria-hidden="true"><use href="#fa-arrow-up"></use></svg></button>
+      <button class="ctx-btn" data-ctx-act="down" type="button" title="Ημιτόνιο κάτω (↓)" aria-label="Ημιτόνιο κάτω"><svg class="fa-ico" aria-hidden="true"><use href="#fa-arrow-down"></use></svg></button>
+      <button class="ctx-btn" data-ctx-act="sharp" type="button" title="Δίεση (♯)" aria-label="Δίεση">♯</button>
+      <button class="ctx-btn" data-ctx-act="flat" type="button" title="Ύφεση (♭)" aria-label="Ύφεση">♭</button>
+      <button class="ctx-btn" data-ctx-act="nat" type="button" title="Φυσική (♮)" aria-label="Φυσική">♮</button>
+    </div>
+    <div class="ctx-row ctx-actions">
+      <button class="ctx-btn ctx-wide" data-ctx-act="select-to-here" type="button">Επιλογή ως εδώ</button>
+      <button class="ctx-btn ctx-wide" data-ctx-act="chord" type="button">Συγχορδία…</button>
+    </div>
+    <div class="ctx-row ctx-actions">
+      <button class="ctx-btn ctx-wide" data-ctx-act="copy" type="button">Αντιγραφή</button>
+      <button class="ctx-btn ctx-wide" data-ctx-act="cut" type="button">Αποκοπή</button>
+      <button class="ctx-btn ctx-wide" data-ctx-act="paste" type="button">Επικόλληση</button>
+    </div>
+    <div class="ctx-row ctx-actions">
+      <button class="ctx-btn ctx-wide ctx-danger" data-ctx-act="delete" type="button">Διαγραφή (Del)</button>
+    </div>
+  </div>
+
+  <div id="feedback-card" class="feedback-card" role="dialog" aria-label="Γνώμη">
+    <span>Σε βοήθησε; Πες μας τη γνώμη σου — 1 λεπτό.</span>
+    <div class="top-group">
+      <a id="feedback-card-link" class="btn btn-primary" href="#" target="_blank" rel="noopener" style="text-decoration:none;">Συμπλήρωση φόρμας</a>
+      <button id="btn-feedback-dismiss" class="btn" type="button">Όχι τώρα</button>
+    </div>
+  </div>
+
+  <div id="pdf-render-host" aria-hidden="true"></div>
+
+  <div id="modal-scrim" class="modal-scrim">
+    <div id="modal-card" class="modal-card" role="dialog" aria-modal="true"></div>
+  </div>
+
+  <script src="config.js"></script>
+  <script src="libs/abcjs-basic-min.js"></script>
+  <script src="abc-model.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,14 @@
+X:2
+T:Υπόδειγμα 2 — Πιάνο (Σολ και Φα)
+C:AbcPentagram
+M:3/4
+L:1/4
+Q:1/4=90
+K:G
+%%score {1 2}
+V:1 clef=treble
+V:2 clef=bass
+[V:1] "G"B2 d|"C"c2 e|"D7"d3/2 c/ A|"G"B3|
+[V:2] G,, D, G,|C, G, C|D, A, F,|G,, D, G,|
+[V:1] "Em"e2 g|"Am"c2 e|"D7"d c A|"G"G3|]
+[V:2] E,, B,, E,|A,, E, A,|D, A, F,|G,,3|]
