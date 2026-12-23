@@ -499,8 +499,7 @@ html, body {
 .rebar-dot.is-err { background: #dc2626; box-shadow: 0 0 0 2px rgba(220, 38, 38, 0.25); }
 
 .score-meta {
-  position: sticky;
-  bottom: 0;
+  padding: 4px 2px 0;
   text-align: right;
   font-size: 0.75rem;
   font-weight: 700;
@@ -709,13 +708,61 @@ html, body {
 body.theme-dark .piano-scroll { background: #252830; }
 body.theme-dark .white-key { background: #d6dae0; border-right-color: #9aa1ad; }
 body.theme-dark .white-key:hover { background: #e2e5ea; }
-body.theme-dark .white-key:active, body.theme-dark .white-key.is-pressed { background: #c4b5fd; }
+body.theme-dark .white-key:active, body.theme-dark .white-key.is-pressed { background: #93c5fd; }
 body.theme-dark .white-key .k-lbl { color: #7a8391; }
 body.theme-slate .piano-scroll { background: #2a3b4d; }
 body.theme-slate .white-key { background: #e6eaef; border-right-color: #a6b2c0; }
 body.theme-slate .white-key:hover { background: #f1f4f8; }
 body.theme-slate .white-key:active, body.theme-slate .white-key.is-pressed { background: #fde047; }
 body.theme-slate .white-key .k-lbl { color: #8592a2; }
+
+/* Highlighted piano keys for selected note (var(--sel-accent)) & last inserted note (#0d9488) */
+.white-key.is-note-last {
+  background: #ccfbf1 !important;
+  box-shadow: inset 0 -5px 0 #0d9488, inset 0 4px 0 #0d9488;
+}
+body.theme-dark .white-key.is-note-last {
+  background: #99f6e4 !important;
+  box-shadow: inset 0 -5px 0 #0f766e, inset 0 4px 0 #0f766e;
+}
+.black-key.is-note-last {
+  background: linear-gradient(180deg, #0d9488 0%, #115e59 100%) !important;
+  border-color: #042f2e !important;
+  box-shadow: inset 0 -3px 0 #5eead4;
+}
+.white-key.is-note-selected {
+  background: #ffedd5 !important;
+  box-shadow: inset 0 -6px 0 var(--sel-accent), inset 0 4px 0 var(--sel-accent);
+}
+body.theme-dark .white-key.is-note-selected {
+  background: #ede9fe !important;
+  box-shadow: inset 0 -6px 0 var(--sel-accent), inset 0 4px 0 var(--sel-accent);
+}
+body.theme-light .white-key.is-note-selected {
+  background: #dbeafe !important;
+  box-shadow: inset 0 -6px 0 var(--sel-accent), inset 0 4px 0 var(--sel-accent);
+}
+.black-key.is-note-selected {
+  background: linear-gradient(180deg, var(--sel-accent) 0%, #7c2d12 100%) !important;
+  border-color: #431407 !important;
+  box-shadow: inset 0 -3px 0 #fdba74;
+}
+body.theme-dark .black-key.is-note-selected {
+  background: linear-gradient(180deg, #8b5cf6 0%, #5b21b6 100%) !important;
+  border-color: #2e1065 !important;
+  box-shadow: inset 0 -3px 0 #ddd6fe;
+}
+body.theme-light .black-key.is-note-selected {
+  background: linear-gradient(180deg, #2980b9 0%, #1e40af 100%) !important;
+  border-color: #172554 !important;
+  box-shadow: inset 0 -3px 0 #93c5fd;
+}
+.white-key.is-note-selected .k-lbl,
+.white-key.is-note-last .k-lbl {
+  color: #1e293b !important;
+  font-weight: 800;
+  margin-bottom: 5px;
+}
 .white-key .k-lbl {
   font-size: 0.56rem;
   font-weight: 600;
@@ -948,4 +995,5 @@ body.theme-slate .white-key .k-lbl { color: #8592a2; }
   .white-key { flex: 0 0 32px; }
   .piano-inner { width: 1344px; }
   .black-key { width: 19px; }
+  .score-meta { display: none; }
 }

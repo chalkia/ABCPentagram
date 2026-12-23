@@ -116,7 +116,7 @@
     zoomMobile: 100,
     tabPreset: 'none',
     lastRenderError: false,
-    lastInsertedStartChar: -1,
+    lastInsertedRef: null,
     lastPlaybackEvents: [],
     dirty: false,
     history: [],
@@ -312,12 +312,74 @@
     }
   }
 
+  function getVoiceNotePos(analysis, noteIdx) {
+    if (!analysis || !Array.isArray(analysis.notes) || noteIdx < 0 || noteIdx >= analysis.notes.length) return null;
+    const target = analysis.notes[noteIdx];
+    let pos = 0;
+    for (let i = 0; i < noteIdx; i++) {
+      if (analysis.notes[i].voiceIdx === target.voiceIdx) pos++;
+    }
+    return { voiceIdx: target.voiceIdx, voiceNotePos: pos };
+  }
+
+  function getLastInsertedNote(analysis = state.analysis) {
+    const ref = state.lastInsertedRef;
+    if (!ref || !analysis || !Array.isArray(analysis.notes)) return null;
+    let pos = 0;
+    for (let i = 0; i < analysis.notes.length; i++) {
+      const n = analysis.notes[i];
+      if (n.voiceIdx === ref.voiceIdx) {
+        if (pos === ref.voiceNotePos) return n;
+        pos++;
+      }
+    }
+    return null;
+  }
+
+  function getVoiceBeatPos(analysis, ref) {
+    if (!ref || !analysis || !Array.isArray(analysis.notes)) return null;
+    let beat = 0;
+    let pos = 0;
+    for (let i = 0; i < analysis.notes.length; i++) {
+      const n = analysis.notes[i];
+      if (n.voiceIdx === ref.voiceIdx) {
+        if (pos === ref.voiceNotePos) return beat;
+        beat += (typeof n.actualWhole === 'number' ? n.actualWhole : (n.durationWhole || 0));
+        pos++;
+      }
+    }
+    return null;
+  }
+
+  function findRefByBeatPos(analysis, voiceIdx, targetBeat) {
+    if (targetBeat === null || !analysis || !Array.isArray(analysis.notes)) return null;
+    let beat = 0;
+    let pos = 0;
+    let bestPos = null;
+    let bestDiff = Infinity;
+    for (let i = 0; i < analysis.notes.length; i++) {
+      const n = analysis.notes[i];
+      if (n.voiceIdx === voiceIdx) {
+        const diff = Math.abs(beat - targetBeat);
+        if (diff < bestDiff) {
+          bestDiff = diff;
+          bestPos = pos;
+        }
+        beat += (typeof n.actualWhole === 'number' ? n.actualWhole : (n.durationWhole || 0));
+        pos++;
+      }
+    }
+    return bestPos !== null ? { voiceIdx, voiceNotePos: bestPos } : null;
+  }
+
   // --- Unified History (Text + Selection) ---
   function snapshot() {
     return JSON.stringify({
       abcText: state.abcText,
       selectedNoteIdx: state.selectedNoteIdx,
+      selectedIndices: [...state.selectedIndices],
       cursorNoteIdx: state.cursorNoteIdx,
+      lastInsertedRef: state.lastInsertedRef ? { ...state.lastInsertedRef } : null,
       activeVoice: state.activeVoice,
       pickupWhole: state.pickupWhole,
       tripletRemaining: state.tripletRemaining,
@@ -338,7 +400,13 @@
     const s = JSON.parse(snapStr);
     state.abcText = s.abcText;
     state.selectedNoteIdx = s.selectedNoteIdx;
+    state.selectedIndices = Array.isArray(s.selectedIndices)
+      ? new Set(s.selectedIndices)
+      : (typeof s.selectedNoteIdx === 'number' && s.selectedNoteIdx >= 0 ? new Set([s.selectedNoteIdx]) : new Set());
     state.cursorNoteIdx = s.cursorNoteIdx;
+    state.lastInsertedRef = (s.lastInsertedRef && typeof s.lastInsertedRef.voiceNotePos === 'number')
+      ? { voiceIdx: s.lastInsertedRef.voiceIdx || 0, voiceNotePos: s.lastInsertedRef.voiceNotePos }
+      : null;
     state.activeVoice = s.activeVoice || 0;
     state.pickupWhole = s.pickupWhole || 0;
     state.tripletRemaining = s.tripletRemaining || 0;
@@ -384,6 +452,7 @@
       if (ed && ed.value !== state.abcText) {
         state.abcText = ed.value;
         state.dirty = true;
+        state.lastInsertedRef = null;
         pushHistory();
         renderAll({ skipEditorValueSync: true });
       }
@@ -487,6 +556,9 @@
   let pianoBuiltForSolfege = null;
   function getWhiteKeyWidth() { return window.innerWidth <= 767 ? 32 : 36; }
 
+  const WHITE_NAMES_EL = ['Ντο', 'Ρε', 'Μι', 'Φα', 'Σολ', 'Λα', 'Σι'];
+  const WHITE_NAMES_EN = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
+
   function updatePianoThumb() {
     const sc = document.getElementById('piano-scroll');
     const track = document.getElementById('piano-oct-track');
@@ -503,14 +575,94 @@
     thumb.style.left = `${thumbLeft}px`;
 
     const kw = getWhiteKeyWidth();
-    const firstWhite = Math.floor(sc.scrollLeft / kw);
-    const lastWhite = Math.min(41, Math.floor((sc.scrollLeft + sc.clientWidth - 4) / kw));
-    const startOct = 1 + Math.floor(firstWhite / 7);
-    const endOct = 1 + Math.floor(lastWhite / 7);
-    const cName = state.solfege === 'el' ? 'Ντο' : 'C';
-    const bName = state.solfege === 'el' ? 'Σι' : 'B';
+    const firstFull = Math.max(0, Math.min(41, Math.ceil((sc.scrollLeft - 1) / kw)));
+    const lastFull = Math.max(firstFull, Math.min(41, Math.floor((sc.scrollLeft + sc.clientWidth + 1) / kw) - 1));
+    const startOct = 1 + Math.floor(firstFull / 7);
+    const endOct = 1 + Math.floor(lastFull / 7);
+    const names = state.solfege === 'el' ? WHITE_NAMES_EL : WHITE_NAMES_EN;
     state.baseOctave = Math.max(1, Math.min(5, startOct));
-    lbl.textContent = `${cName}${startOct} – ${bName}${endOct}`;
+    lbl.textContent = `${names[firstFull % 7]}${startOct} – ${names[lastFull % 7]}${endOct}`;
+  }
+
+  function getSoundingMidisForNote(note) {
+    if (!note || note.isRest || !note.pitches || note.pitches.length === 0) return [];
+    if (Array.isArray(state.audioSchedule) && state.audioSchedule.length > 0) {
+      const matched = [];
+      for (let i = 0; i < state.audioSchedule.length; i++) {
+        const ev = state.audioSchedule[i];
+        if (ev.startChar === note.startChar && typeof ev.pitch === 'number') {
+          if (!matched.includes(ev.pitch)) matched.push(ev.pitch);
+        }
+      }
+      if (matched.length > 0) return matched;
+    }
+    const sh = getVoiceOctaveShift(note.clef);
+    const out = [];
+    note.pitches.forEach(p => {
+      const m = p.midi + sh;
+      if (!out.includes(m)) out.push(m);
+    });
+    return out;
+  }
+
+  function updatePianoHighlights() {
+    const sc = document.getElementById('piano-scroll');
+    if (!sc) return;
+    sc.querySelectorAll('.is-note-selected, .is-note-last').forEach(el => {
+      el.classList.remove('is-note-selected', 'is-note-last');
+    });
+
+    const ln = getLastInsertedNote();
+    if (ln && !ln.isRest) {
+      getSoundingMidisForNote(ln).forEach(m => {
+        const btn = sc.querySelector(`[data-midi="${m}"]`);
+        if (btn) btn.classList.add('is-note-last');
+      });
+    }
+
+    const selList = getSelectedIndicesList();
+    if (selList.length === 1 && state.analysis) {
+      const selNote = state.analysis.notes[selList[0]];
+      if (selNote && !selNote.isRest) {
+        getSoundingMidisForNote(selNote).forEach(m => {
+          const btn = sc.querySelector(`[data-midi="${m}"]`);
+          if (btn) {
+            btn.classList.remove('is-note-last');
+            btn.classList.add('is-note-selected');
+          }
+        });
+      }
+    }
+  }
+
+  let pianoScrollThumbTimer = null;
+  function scrollPianoToShowMidis(midis) {
+    if (!Array.isArray(midis) || midis.length === 0) return;
+    const sc = document.getElementById('piano-scroll');
+    if (!sc || sc.clientWidth <= 0) return;
+    let targetEl = null;
+    for (let i = 0; i < midis.length; i++) {
+      const el = sc.querySelector(`[data-midi="${midis[i]}"]`);
+      if (el) { targetEl = el; break; }
+    }
+    if (!targetEl) return;
+    const keyLeft = targetEl.offsetLeft;
+    const keyRight = keyLeft + targetEl.offsetWidth;
+    const viewLeft = sc.scrollLeft;
+    const viewRight = viewLeft + sc.clientWidth;
+    if (keyLeft >= viewLeft && keyRight <= viewRight) return;
+
+    const maxScroll = Math.max(0, sc.scrollWidth - sc.clientWidth);
+    const target = Math.max(0, Math.min(maxScroll, Math.round(keyLeft + targetEl.offsetWidth / 2 - sc.clientWidth / 2)));
+    const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduceMotion || typeof sc.scrollTo !== 'function') {
+      sc.scrollLeft = target;
+      updatePianoThumb();
+    } else {
+      sc.scrollTo({ left: target, behavior: 'smooth' });
+      if (pianoScrollThumbTimer) clearTimeout(pianoScrollThumbTimer);
+      pianoScrollThumbTimer = setTimeout(updatePianoThumb, 450);
+    }
   }
 
   function scrollPianoToOctave(oct) {
@@ -573,6 +725,7 @@
     } else {
       updatePianoThumb();
     }
+    updatePianoHighlights();
   }
 
   function renderFretboard() { /* Removed fretboard sidebar; native ABCJS tablature is used instead */ }
@@ -797,6 +950,105 @@
     return 0;
   }
 
+  function fixWrappedEndingNumbers(svg) {
+    if (!svg) return;
+    const lineBounds = new Map();
+    svg.querySelectorAll('.abcjs-staff').forEach(st => {
+      const cls = st.getAttribute('class') || '';
+      const m = cls.match(/\babcjs-l(\d+)\b/);
+      if (!m) return;
+      const lineIdx = parseInt(m[1], 10);
+      const b = st.getBBox();
+      if (b.width <= 0) return;
+      const prev = lineBounds.get(lineIdx);
+      if (!prev) lineBounds.set(lineIdx, { left: b.x, right: b.x + b.width });
+      else {
+        prev.left = Math.min(prev.left, b.x);
+        prev.right = Math.max(prev.right, b.x + b.width);
+      }
+    });
+    const endings = Array.from(svg.querySelectorAll('g.abcjs-ending')).map(el => {
+      const cls = el.getAttribute('class') || '';
+      const lm = cls.match(/\babcjs-l(\d+)\b/);
+      const vm = cls.match(/\babcjs-v(\d+)\b/);
+      const textEl = el.querySelector('text');
+      const txt = textEl ? (textEl.textContent || '').trim() : '';
+      return {
+        el,
+        lineIdx: lm ? parseInt(lm[1], 10) : -1,
+        voiceIdx: vm ? parseInt(vm[1], 10) : 0,
+        textEl,
+        txt,
+        bbox: el.getBBox()
+      };
+    });
+
+    endings.forEach(A => {
+      if (!A.textEl || !A.txt || A.lineIdx < 0) return;
+      const lb = lineBounds.get(A.lineIdx);
+      if (!lb) return;
+      if (A.bbox.width > 30 || A.bbox.x < lb.right - 18) return;
+
+      const nextLb = lineBounds.get(A.lineIdx + 1);
+      if (!nextLb) return;
+      const B = endings.find(cand =>
+        cand.lineIdx === A.lineIdx + 1 &&
+        cand.voiceIdx === A.voiceIdx &&
+        (!cand.textEl || !cand.txt) &&
+        cand.bbox.x <= nextLb.left + 90
+      );
+      if (!B) return;
+
+      const tBox = A.textEl.getBBox();
+      const origAttrY = parseFloat(A.textEl.getAttribute('y'));
+      const dy = Number.isFinite(origAttrY) ? (origAttrY - A.bbox.y) : (tBox.y + tBox.height - A.bbox.y);
+      const ns = 'http://www.w3.org/2000/svg';
+      const refPath = B.el.querySelector('path');
+      if (refPath) {
+        const dAttr = refPath.getAttribute('d') || '';
+        const hasLeftTick = /v\s*10|V\s*\d+|l\s*0\s*[, ]\s*10/.test(dAttr);
+        if (!hasLeftTick) {
+          const tick = document.createElementNS(ns, 'path');
+          tick.setAttribute('d', `M ${B.bbox.x.toFixed(2)} ${(B.bbox.y + 10).toFixed(2)} L ${B.bbox.x.toFixed(2)} ${B.bbox.y.toFixed(2)}`);
+          tick.setAttribute('stroke', refPath.getAttribute('stroke') || '#000000');
+          tick.setAttribute('stroke-width', refPath.getAttribute('stroke-width') || '1');
+          tick.setAttribute('fill', 'none');
+          B.el.insertBefore(tick, B.el.firstChild);
+        }
+      }
+
+      A.textEl.removeAttribute('transform');
+      A.textEl.setAttribute('x', (B.bbox.x + 6).toFixed(2));
+      A.textEl.setAttribute('y', (B.bbox.y + dy).toFixed(2));
+      B.el.appendChild(A.textEl);
+      A.el.remove();
+    });
+  }
+
+  function trimSvgToContentWidth(svg, effectiveScale) {
+    if (!svg) return;
+    const vbStr = svg.getAttribute('viewBox');
+    if (!vbStr) return;
+    const parts = vbStr.trim().split(/\s+/).map(Number);
+    if (parts.length !== 4 || !Number.isFinite(parts[2]) || !Number.isFinite(parts[3])) return;
+    const origW = parts[2];
+    const origH = parts[3];
+    let maxRight = 0;
+    svg.querySelectorAll('.abcjs-staff, .abcjs-note, .abcjs-rest, .abcjs-ending, .abcjs-bar').forEach(el => {
+      const b = el.getBBox();
+      if (b && Number.isFinite(b.x) && Number.isFinite(b.width)) {
+        maxRight = Math.max(maxRight, b.x + b.width);
+      }
+    });
+    if (maxRight <= 100) return;
+    const targetVbW = Math.min(origW, Math.ceil(maxRight + 14));
+    if (targetVbW < origW - 2) {
+      svg.setAttribute('viewBox', `${parts[0]} ${parts[1]} ${targetVbW} ${origH}`);
+      svg.setAttribute('width', String(Math.ceil(targetVbW * effectiveScale)));
+      svg.setAttribute('height', String(Math.ceil(origH * effectiveScale)));
+    }
+  }
+
   // --- Main Render (Single Source of Truth: state.abcText) ---
   function renderAll(opts = {}) {
     scheduleStorageSave();
@@ -919,15 +1171,15 @@
       const effectiveScale = (baseStaffPx / ABCJS_STAFF_UNITS) * (zoomPct / 100);
       const scrollEl = document.getElementById('score-scroll');
       const availPx = Math.max(240, (scrollEl && scrollEl.clientWidth > 40 ? scrollEl.clientWidth - 32 : window.innerWidth - 64));
-      const staffWidth = Math.max(180, Math.floor((availPx / effectiveScale) - 24));
-      const pxPerBarAt100 = isMob ? 190 : 300;
-      const preferredMeasuresPerLine = Math.max(1, Math.round(availPx / (pxPerBarAt100 * (zoomPct / 100))));
-      const displayAbc = blankHeaderLinesForDisplay(abcForDisplay);
+      const useTab = Boolean(state.tabPreset && TAB_PRESETS[state.tabPreset]);
       const hasNotes = state.analysis && state.analysis.notes.length > 0;
+      const unscaledStaffWidth = Math.max(180, Math.floor((availPx / effectiveScale) - 24));
+      const wrapStaffWidth = Math.max(180, Math.floor(availPx - 24));
+      const displayAbc = blankHeaderLinesForDisplay(abcForDisplay);
       const renderOpts = {
         scale: effectiveScale,
         add_classes: true,
-        staffwidth: staffWidth,
+        staffwidth: (hasNotes && !useTab) ? wrapStaffWidth : unscaledStaffWidth,
         paddingtop: 6,
         paddingbottom: 16,
         paddingleft: 12,
@@ -946,9 +1198,8 @@
           }
         }
       };
-      const useTab = Boolean(state.tabPreset && TAB_PRESETS[state.tabPreset]);
       if (hasNotes && !useTab) {
-        renderOpts.wrap = { minSpacing: 1.5, maxSpacing: 2.8, preferredMeasuresPerLine, lastLineLimit: true };
+        renderOpts.wrap = { minSpacing: 1.5, maxSpacing: 2.8, lastLineLimit: true };
       }
       if (useTab) {
         renderOpts.tablature = TAB_PRESETS[state.tabPreset];
@@ -961,6 +1212,7 @@
         console.error('[AbcPentagram] renderAbc error (with wrap):', err);
         if (renderOpts.wrap) {
           delete renderOpts.wrap;
+          renderOpts.staffwidth = unscaledStaffWidth;
           try {
             ABCJS.renderAbc('abc-paper', displayAbc, renderOpts);
             renderOk = true;
@@ -970,6 +1222,9 @@
         }
       }
       if (renderOk) {
+        const renderedSvg = document.querySelector('#abc-paper svg');
+        fixWrappedEndingNumbers(renderedSvg);
+        trimSvgToContentWidth(renderedSvg, effectiveScale);
         if (state.lastRenderError) {
           state.lastRenderError = false;
           const wb = document.getElementById('warn-banner');
@@ -1025,10 +1280,8 @@
       el.classList.remove('abcjs-selected', 'abcjs-playing', 'abcjs-key-changed', 'abcjs-last-inserted');
     });
 
-    if (state.lastInsertedStartChar >= 0 && state.analysis) {
-      const ln = state.analysis.notes.find(n => n.startChar === state.lastInsertedStartChar);
-      if (ln && elMap.has(ln.idx)) elMap.get(ln.idx).classList.add('abcjs-last-inserted');
-    }
+    const ln = getLastInsertedNote();
+    if (ln && elMap.has(ln.idx)) elMap.get(ln.idx).classList.add('abcjs-last-inserted');
 
     const selList = getSelectedIndicesList();
     selList.forEach(idx => {
@@ -1139,6 +1392,7 @@
     const totalBars = state.analysis ? state.analysis.bars.length : 0;
     const metaEl = document.getElementById('score-meta');
     if (metaEl) metaEl.textContent = `${totalNotes} νότες · ${totalBars} μέτρα`;
+    updatePianoHighlights();
   }
 
   function computeSelectionCapabilities() {
@@ -1300,7 +1554,7 @@
   }
 
   // --- Mutations (Surgical Text Edits) ---
-  function applyTextMutation(nextText, nextSelIdx, nextCursorIdx, nextSelSet) {
+  function applyTextMutation(nextText, nextSelIdx, nextCursorIdx, nextSelSet, opts) {
     state.abcText = nextText;
     state.dirty = true;
     state.rebarDismissed = false;
@@ -1317,7 +1571,7 @@
     if (ed) ed.value = state.abcText;
     updateLineNumbers();
     renderAll({ skipEditorValueSync: true });
-    pushHistory();
+    if (!(opts && opts.skipHistory)) pushHistory();
   }
 
   function insertNote(midi, diatonicOpt, cursorNoteIdxOpt, voiceIdxOpt) {
@@ -1341,7 +1595,7 @@
         const repRes = M.replaceNotePitchInSlice(state.abcText, state.analysis, slotNote.idx, midi, diatonicOpt);
         state.tripletRemaining--;
         if (repRes.ok) {
-          state.lastInsertedStartChar = slotNote.startChar;
+          if (midi !== null) state.lastInsertedRef = getVoiceNotePos(state.analysis, slotNote.idx);
           applyTextMutation(repRes.abcText, slotNote.idx, slotNote.idx);
           const n = getSelectedNote();
           if (n && !n.isRest && n.pitches[0]) playTone(n.pitches[0].midi + getVoiceOctaveShift(n.clef), 0.28);
@@ -1356,6 +1610,7 @@
     const isTripletStart = state.tripletRemaining === 3;
     const insMode = state.insertBeforeFirst ? 'before' : 'after';
     const nextDur = isTripletStart ? 0.125 : (state.insertBeforeFirst ? 0.25 : getInheritedNoteDuration(cIdx, vIdx));
+    const prevRef = state.lastInsertedRef ? { ...state.lastInsertedRef } : null;
 
     const res = M.insertNoteInAbc(state.abcText, state.analysis, {
       midi,
@@ -1386,7 +1641,14 @@
           tempAn.notes[firstTrip + 1].startChar,
           tempAn.notes[firstTrip + 2].startChar
         ];
-        state.lastInsertedStartChar = tempAn.notes[firstTrip].startChar;
+        if (midi !== null) {
+          state.lastInsertedRef = getVoiceNotePos(tempAn, firstTrip);
+        } else if (prevRef && prevRef.voiceIdx === vIdx) {
+          const tripPos = getVoiceNotePos(tempAn, firstTrip);
+          if (tripPos && tripPos.voiceNotePos <= prevRef.voiceNotePos) {
+            state.lastInsertedRef = { voiceIdx: vIdx, voiceNotePos: prevRef.voiceNotePos + 3 };
+          }
+        }
         applyTextMutation(res.abcText, firstTrip, firstTrip);
         const n = getSelectedNote();
         if (n && !n.isRest && n.pitches[0]) playTone(n.pitches[0].midi + getVoiceOctaveShift(n.clef), 0.28);
@@ -1394,7 +1656,7 @@
       }
     }
 
-    applyTextMutation(res.abcText);
+    applyTextMutation(res.abcText, undefined, undefined, undefined, { skipHistory: true });
 
     if (state.analysis && state.analysis.notes.length > 0) {
       let pickedIdx = state.analysis.notes.length - 1;
@@ -1405,13 +1667,21 @@
       state.selectedNoteIdx = pickedIdx;
       state.selectedIndices = new Set([pickedIdx]);
       state.cursorNoteIdx = (cIdx === null && insMode !== 'before') ? null : pickedIdx;
+      const pickedRef = getVoiceNotePos(state.analysis, pickedIdx);
+      if (midi !== null) {
+        state.lastInsertedRef = pickedRef;
+      } else if (prevRef && pickedRef && pickedRef.voiceIdx === prevRef.voiceIdx && pickedRef.voiceNotePos <= prevRef.voiceNotePos) {
+        state.lastInsertedRef = { voiceIdx: prevRef.voiceIdx, voiceNotePos: prevRef.voiceNotePos + 1 };
+      } else {
+        state.lastInsertedRef = prevRef;
+      }
       const n = getSelectedNote();
-      state.lastInsertedStartChar = n ? n.startChar : -1;
       if (n && !n.isRest && n.pitches[0]) {
         playTone(n.pitches[0].midi + getVoiceOctaveShift(n.clef), 0.28);
       }
       renderSelectionAndCursor();
     }
+    pushHistory();
   }
 
   function stepSelectedPitch(dir) {
@@ -1430,6 +1700,7 @@
     if (updated && !updated.isRest && updated.pitches.length) {
       const sh = getVoiceOctaveShift(updated.clef);
       updated.pitches.forEach(p => playTone(p.midi + sh, 0.22));
+      scrollPianoToShowMidis(getSoundingMidisForNote(updated));
     }
   }
 
@@ -1647,8 +1918,10 @@
     const normalized = String(raw || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
     state.abcText = normalized;
     state.dirty = false;
-    state.lastInsertedStartChar = -1;
+    state.lastInsertedRef = null;
+    state.insertBeforeFirst = false;
     state.selectedNoteIdx = 0;
+    state.selectedIndices = new Set([0]);
     state.cursorNoteIdx = null;
     state.activeVoice = 0;
     state.keyInfoText = '';
@@ -1658,6 +1931,11 @@
     if (ed) ed.value = normalized;
     updateLineNumbers();
     renderAll({ skipEditorValueSync: true });
+    if (!state.analysis || state.analysis.notes.length === 0) {
+      state.selectedNoteIdx = -1;
+      state.selectedIndices = new Set();
+      renderSelectionAndCursor();
+    }
     syncOctaveToClef();
     renderPiano();
     pushHistory();
@@ -1928,6 +2206,7 @@
       }
       const svg = host.querySelector('svg');
       if (!svg) throw new Error('Κενή παρτιτούρα');
+      fixWrappedEndingNumbers(svg);
 
       // B2.1: Verify every rendered text character exists in DejaVuSans.ttf cmap
       if (pdfFontCodepoints && pdfFontCodepoints.size > 0) {
@@ -2080,6 +2359,7 @@
       showFeedbackCard();
     } catch (err) {
       const msg = String(err && err.message || '');
+      if (msg !== 'FILE_PROTOCOL_PDF') console.error('[AbcPentagram] PDF export error:', err);
       let userMsg = 'Δεν ήταν δυνατή η δημιουργία του PDF. Δοκίμασε ξανά ή κατέβασε το αρχείο .abc.';
       if (msg === 'FILE_PROTOCOL_PDF') {
         userMsg = 'Η εξαγωγή PDF δεν υποστηρίζεται απευθείας από τοπικό αρχείο (file://) λόγω περιορισμού του browser. Άνοιξε την εφαρμογή μέσω server ή κατέβασε το αρχείο .abc.';
@@ -2387,7 +2667,7 @@
     return bestIdx;
   }
 
-  function selectNoteByIndex(idx) {
+  function selectNoteByIndex(idx, opts) {
     if (!state.analysis || idx < 0 || idx >= state.analysis.notes.length) return;
     const n = state.analysis.notes[idx];
     state.insertBeforeFirst = false;
@@ -2398,7 +2678,6 @@
     document.querySelectorAll('#dock-voice-seg button').forEach(b => {
       b.classList.toggle('is-active', parseInt(b.dataset.voice, 10) === state.activeVoice);
     });
-    syncOctaveToClef();
     if (!n.isRest && n.pitches.length > 0) {
       const shift = getVoiceOctaveShift(n.clef);
       n.pitches.forEach(p => playTone(p.midi + shift, 0.25));
@@ -2410,6 +2689,9 @@
     }
     renderPiano();
     renderSelectionAndCursor();
+    if (!(opts && opts.fromPiano) && !n.isRest) {
+      scrollPianoToShowMidis(getSoundingMidisForNote(n));
+    }
   }
 
   function selectRangeToIndex(endIdx) {
@@ -2462,9 +2744,19 @@
     dismissKeyBanner();
     const list = getSelectedIndicesList();
     if (list.length === 0) return;
+    const prevRef = state.lastInsertedRef ? { ...state.lastInsertedRef } : null;
+    const deletedRefs = list.map(i => getVoiceNotePos(state.analysis, i)).filter(Boolean);
     const res = M.deleteNotesRangeInAbc(state.abcText, state.analysis, list, ABCJS);
     if (res.ok) {
-      state.lastInsertedStartChar = -1;
+      if (prevRef) {
+        const deletedSelf = deletedRefs.some(r => r.voiceIdx === prevRef.voiceIdx && r.voiceNotePos === prevRef.voiceNotePos);
+        if (deletedSelf) {
+          state.lastInsertedRef = null;
+        } else {
+          const beforeCount = deletedRefs.filter(r => r.voiceIdx === prevRef.voiceIdx && r.voiceNotePos < prevRef.voiceNotePos).length;
+          state.lastInsertedRef = { voiceIdx: prevRef.voiceIdx, voiceNotePos: prevRef.voiceNotePos - beforeCount };
+        }
+      }
       const nextIdx = Math.max(0, Math.min(list[0], (state.analysis.notes.length - list.length - 1)));
       applyTextMutation(res.abcText, nextIdx, nextIdx);
     }
@@ -2480,9 +2772,25 @@
     if (!state.clipboardItems || state.clipboardItems.length === 0) return;
     const list = getSelectedIndicesList();
     const afterIdx = list.length > 0 ? list[list.length - 1] : (state.cursorNoteIdx !== null ? state.cursorNoteIdx : -1);
+    const prevVoiceCount = state.analysis ? state.analysis.notes.filter(n => n.voiceIdx === state.activeVoice).length : 0;
+    let insertPos = prevVoiceCount;
+    if (afterIdx >= 0 && state.analysis) {
+      const refAfter = getVoiceNotePos(state.analysis, afterIdx);
+      if (refAfter && refAfter.voiceIdx === state.activeVoice) insertPos = refAfter.voiceNotePos + 1;
+    }
+    const prevRef = state.lastInsertedRef ? { ...state.lastInsertedRef } : null;
     const res = M.pasteNotesInAbc(state.abcText, state.analysis, afterIdx, state.activeVoice, state.clipboardItems);
     if (res.ok) {
-      applyTextMutation(res.abcText);
+      applyTextMutation(res.abcText, undefined, undefined, undefined, { skipHistory: true });
+      const newVoiceCount = state.analysis ? state.analysis.notes.filter(n => n.voiceIdx === state.activeVoice).length : 0;
+      const addedCount = Math.max(0, newVoiceCount - prevVoiceCount);
+      if (prevRef && prevRef.voiceIdx === state.activeVoice && addedCount > 0 && insertPos <= prevRef.voiceNotePos) {
+        state.lastInsertedRef = { voiceIdx: prevRef.voiceIdx, voiceNotePos: prevRef.voiceNotePos + addedCount };
+      } else {
+        state.lastInsertedRef = prevRef;
+      }
+      renderSelectionAndCursor();
+      pushHistory();
     }
   }
 
@@ -2635,6 +2943,7 @@
       textSyncTimer = null;
       state.abcText = abcEditor.value;
       state.dirty = true;
+      state.lastInsertedRef = null;
       pushHistory();
       renderAll({ skipEditorValueSync: true });
     }, 200);
@@ -2832,6 +3141,9 @@
   const applySingleStaffFromGrand = (val) => {
     const nextAbc = M.convertGrandToSingleStaff(state.abcText, val);
     state.activeVoice = 0;
+    if (state.lastInsertedRef && state.lastInsertedRef.voiceIdx !== 0) {
+      state.lastInsertedRef = null;
+    }
     applyTextMutation(nextAbc, 0, null);
     scrollPianoToOctave((val === 'bass' || val === 'bass-8') ? 2 : 3);
   };
@@ -3003,9 +3315,16 @@
 
   const doRebarAll = () => {
     flushPendingTextSync();
+    const prevRef = state.lastInsertedRef ? { ...state.lastInsertedRef } : null;
+    const savedBeat = prevRef ? getVoiceBeatPos(state.analysis, prevRef) : null;
     const res = M.rebarFromBar(state.abcText, state.analysis, 0, state.pickupWhole);
     if (!res.ok) { if (res.message) showWarnBanner(res.message); return; }
-    applyTextMutation(res.abcText);
+    applyTextMutation(res.abcText, undefined, undefined, undefined, { skipHistory: true });
+    if (prevRef && savedBeat !== null) {
+      state.lastInsertedRef = findRefByBeatPos(state.analysis, prevRef.voiceIdx, savedBeat);
+      renderSelectionAndCursor();
+    }
+    pushHistory();
   };
   document.getElementById('btn-rebar-menu').addEventListener('click', () => { closePopovers(); doRebarAll(); });
   document.getElementById('btn-rebar-bars').addEventListener('click', doRebarAll);
@@ -3033,6 +3352,7 @@
       state.selectedIndices = new Set([state.selectedNoteIdx]);
       state.cursorNoteIdx = state.selectedNoteIdx;
       renderSelectionAndCursor();
+      scrollPianoToShowMidis(getSoundingMidisForNote(getSelectedNote()));
     } else if (state.selectedNoteIdx === 0) {
       state.insertBeforeFirst = true;
       state.selectedNoteIdx = -1;
@@ -3048,12 +3368,14 @@
       state.selectedIndices = new Set([0]);
       state.cursorNoteIdx = 0;
       renderSelectionAndCursor();
+      scrollPianoToShowMidis(getSoundingMidisForNote(getSelectedNote()));
     } else if (state.analysis && state.selectedNoteIdx < state.analysis.notes.length - 1) {
       state.insertBeforeFirst = false;
       state.selectedNoteIdx++;
       state.selectedIndices = new Set([state.selectedNoteIdx]);
       state.cursorNoteIdx = state.selectedNoteIdx;
       renderSelectionAndCursor();
+      scrollPianoToShowMidis(getSoundingMidisForNote(getSelectedNote()));
     }
   }
   document.getElementById('btn-pitch-up').addEventListener('click', () => stepSelectedPitch(1));
