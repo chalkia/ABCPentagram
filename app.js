@@ -13,6 +13,7 @@
   const LS_SETTINGS = 'abcpentagram.settings';
   const LS_ZOOM_DESKTOP = 'abcpentagram.zoom';
   const LS_ZOOM_MOBILE = 'abcpentagram.zoomMobile';
+  const LS_CLEF_CHANGE = 'abcpentagram.clefChange';
   const ZOOM_STEPS = [50, 67, 75, 90, 100, 110, 125, 150, 175, 200];
   const ABCJS_STAFF_UNITS = 31.7;
   const DESKTOP_BASE_STAFF_PX = 49.0;
@@ -110,6 +111,7 @@
     solfege: 'el',
     sound: 'piano',
     theme: 'slate',
+    clefChangeMode: 'notes', // 'notes' | 'positions'
     dockMode: 'piano', // 'piano' | 'abc'
     inputMode: 'write', // 'write' | 'practice' (never persisted to localStorage)
     zoomDesktop: 100,
@@ -373,12 +375,38 @@
   }
 
   // --- Unified History (Text + Selection) ---
+  function captureSelection() {
+    return {
+      selectedNoteIdx: state.selectedNoteIdx,
+      selectedIndices: [...state.selectedIndices],
+      cursorNoteIdx: state.cursorNoteIdx,
+      insertBeforeFirst: Boolean(state.insertBeforeFirst)
+    };
+  }
+
+  function applySelectionSnapshot(sel) {
+    if (!sel) return;
+    const max = state.analysis && Array.isArray(state.analysis.notes) ? state.analysis.notes.length : 0;
+    const clampIdx = (i) => (typeof i === 'number' && i >= 0 && i < max) ? i : (max > 0 ? Math.max(0, Math.min(max - 1, i)) : -1);
+    const validSet = new Set((sel.selectedIndices || []).filter(i => typeof i === 'number' && i >= 0 && i < max));
+    if (validSet.size === 0 && typeof sel.selectedNoteIdx === 'number' && sel.selectedNoteIdx >= 0 && max > 0) {
+      validSet.add(clampIdx(sel.selectedNoteIdx));
+    }
+    state.selectedIndices = validSet;
+    state.selectedNoteIdx = (typeof sel.selectedNoteIdx === 'number' && sel.selectedNoteIdx >= 0 && max > 0)
+      ? clampIdx(sel.selectedNoteIdx)
+      : (validSet.size > 0 ? [...validSet].sort((a, b) => a - b)[0] : -1);
+    state.cursorNoteIdx = (typeof sel.cursorNoteIdx === 'number' && max > 0) ? clampIdx(sel.cursorNoteIdx) : null;
+    state.insertBeforeFirst = Boolean(sel.insertBeforeFirst);
+  }
+
   function snapshot() {
     return JSON.stringify({
       abcText: state.abcText,
       selectedNoteIdx: state.selectedNoteIdx,
       selectedIndices: [...state.selectedIndices],
       cursorNoteIdx: state.cursorNoteIdx,
+      insertBeforeFirst: Boolean(state.insertBeforeFirst),
       lastInsertedRef: state.lastInsertedRef ? { ...state.lastInsertedRef } : null,
       activeVoice: state.activeVoice,
       pickupWhole: state.pickupWhole,
@@ -387,16 +415,17 @@
     });
   }
 
-  function pushHistory() {
+  function pushHistory(selBeforeOpt) {
     const snap = snapshot();
-    if (state.historyPos >= 0 && state.history[state.historyPos] === snap) return;
+    const cur = state.historyPos >= 0 ? state.history[state.historyPos] : null;
+    if (cur && cur.snap === snap) return;
     state.history = state.history.slice(0, state.historyPos + 1);
-    state.history.push(snap);
+    state.history.push({ snap, selBefore: selBeforeOpt || null });
     state.historyPos = state.history.length - 1;
     updateUndoButtons();
   }
 
-  function restoreSnapshot(snapStr) {
+  function restoreSnapshot(snapStr, overrideSel) {
     const s = JSON.parse(snapStr);
     state.abcText = s.abcText;
     state.selectedNoteIdx = s.selectedNoteIdx;
@@ -404,6 +433,7 @@
       ? new Set(s.selectedIndices)
       : (typeof s.selectedNoteIdx === 'number' && s.selectedNoteIdx >= 0 ? new Set([s.selectedNoteIdx]) : new Set());
     state.cursorNoteIdx = s.cursorNoteIdx;
+    state.insertBeforeFirst = Boolean(s.insertBeforeFirst);
     state.lastInsertedRef = (s.lastInsertedRef && typeof s.lastInsertedRef.voiceNotePos === 'number')
       ? { voiceIdx: s.lastInsertedRef.voiceIdx || 0, voiceNotePos: s.lastInsertedRef.voiceNotePos }
       : null;
@@ -415,22 +445,33 @@
     if (ed) ed.value = state.abcText;
     updateLineNumbers();
     renderAll({ skipEditorValueSync: true });
+    if (overrideSel) {
+      applySelectionSnapshot(overrideSel);
+      renderSelectionAndCursor();
+    }
     updateUndoButtons();
   }
 
   function doUndo() {
     flushPendingTextSync();
+    dismissClefBanner();
+    dismissKeyBanner();
+    dismissMxlBanner();
     if (state.historyPos <= 0) return;
+    const undoneEntry = state.history[state.historyPos];
     state.historyPos--;
     state.telemetry.undos++;
-    restoreSnapshot(state.history[state.historyPos]);
+    restoreSnapshot(state.history[state.historyPos].snap, undoneEntry ? undoneEntry.selBefore : null);
   }
 
   function doRedo() {
     flushPendingTextSync();
+    dismissClefBanner();
+    dismissKeyBanner();
+    dismissMxlBanner();
     if (state.historyPos >= state.history.length - 1) return;
     state.historyPos++;
-    restoreSnapshot(state.history[state.historyPos]);
+    restoreSnapshot(state.history[state.historyPos].snap, null);
   }
 
   function updateUndoButtons() {
@@ -450,6 +491,9 @@
       textSyncTimer = null;
       const ed = document.getElementById('abc-text-editor');
       if (ed && ed.value !== state.abcText) {
+        dismissClefBanner();
+        dismissKeyBanner();
+        dismissMxlBanner();
         state.abcText = ed.value;
         state.dirty = true;
         state.lastInsertedRef = null;
@@ -465,6 +509,25 @@
       state.keyChangedChars = [];
       document.getElementById('key-info-banner').classList.remove('is-visible');
     }
+  }
+
+  function dismissMxlBanner() {
+    const el = document.getElementById('mxl-info-banner');
+    if (el) el.classList.remove('is-visible');
+  }
+
+  function showMxlBanner(meta) {
+    if (!meta) return;
+    const el = document.getElementById('mxl-info-banner');
+    const txt = document.getElementById('mxl-info-text');
+    if (!el || !txt) return;
+    let msg = '';
+    if (meta.drums) msg = 'Τα κρουστά δεν ακούγονται σωστά.';
+    else if (meta.diff === -1) msg = 'Το αρχείο άνοιξε, αλλά δεν μπόρεσα να ελέγξω τις νότες.';
+    else if (meta.diff > 0) msg = `Το αρχείο άνοιξε. Από τις ${meta.total} νότες, ${meta.diff} ίσως διαφέρουν από το αρχικό.`;
+    if (!msg) return;
+    txt.textContent = msg;
+    el.classList.add('is-visible');
   }
 
   function showWarnBanner(msg) {
@@ -497,7 +560,9 @@
     ensureSelectOption('sel-meter', hdr.meter, hdr.meter);
     document.getElementById('sel-meter').value = hdr.meter;
 
-    const kVal = (state.analysis.voicesMeta[0] && state.analysis.voicesMeta[0].keyStr) || 'C';
+    const kVal = (hdr.initialKeyStr !== undefined
+      ? hdr.initialKeyStr
+      : (state.analysis.voicesMeta[0] && (state.analysis.voicesMeta[0].initialKeyStr !== undefined ? state.analysis.voicesMeta[0].initialKeyStr : state.analysis.voicesMeta[0].keyStr))) ?? 'C';
     ensureSelectOption('sel-key', kVal, kVal || 'Χωρίς τόνο');
     document.getElementById('sel-key').value = kVal;
 
@@ -526,9 +591,7 @@
     return `${names[pc]}${oct}`;
   }
 
-  function formatNoteObjName(n) {
-    if (!n || n.isRest || !n.pitches.length) return 'Παύση';
-    const p = n.pitches[0];
+  function formatPitchSingle(p) {
     const oct = Math.floor(p.diatonic / 7);
     const li = ((p.diatonic % 7) + 7) % 7;
     const letter = M.LETTERS[li];
@@ -537,8 +600,18 @@
     const baseEl = ['Ντο', 'Ρε', 'Μι', 'Φα', 'Σολ', 'Λα', 'Σι'][li];
     const base = state.solfege === 'el' ? baseEl : letter;
     const accSym = diff === 1 ? '♯' : (diff === -1 ? '♭' : '');
-    const chordTag = n.isChord ? ' (ακ.)' : '';
-    return `${base}${accSym}${oct}${chordTag}`;
+    return `${base}${accSym}${oct}`;
+  }
+
+  function formatNoteObjName(n) {
+    if (!n || n.isRest || !n.pitches.length) return 'Παύση';
+    if (n.isChord && n.pitches.length > 1) {
+      const byMidi = new Map();
+      n.pitches.forEach(p => { if (!byMidi.has(p.midi)) byMidi.set(p.midi, p); });
+      const sorted = [...byMidi.values()].sort((a, b) => a.midi - b.midi);
+      return sorted.map(formatPitchSingle).join(' ');
+    }
+    return formatPitchSingle(n.pitches[0]);
   }
 
   function updateLineNumbers() {
@@ -842,6 +915,7 @@
         activeDurWhole: state.activeDurWhole,
         activeDotted: state.activeDotted
       }));
+      localStorage.setItem(LS_CLEF_CHANGE, state.clefChangeMode);
     } catch (_) { /* ignore quota / disabled storage */ }
   }
   function scheduleStorageSave() {
@@ -885,6 +959,8 @@
       if (ZOOM_STEPS.includes(zDesk)) state.zoomDesktop = zDesk;
       const zMob = parseInt(localStorage.getItem(LS_ZOOM_MOBILE) || '', 10);
       if (ZOOM_STEPS.includes(zMob)) state.zoomMobile = zMob;
+      const savedClefMode = localStorage.getItem(LS_CLEF_CHANGE);
+      if (savedClefMode === 'notes' || savedClefMode === 'positions') state.clefChangeMode = savedClefMode;
     } catch (_) { /* ignore corrupted or disabled localStorage */ }
   }
 
@@ -948,6 +1024,183 @@
       if (lines[i].trim() === '') return i + 1;
     }
     return 0;
+  }
+
+  const TAB_TUNING_MIDIS = {
+    bouzouki4: [48, 53, 57, 62],
+    bouzouki3: [50, 57, 62],
+    guitar: [40, 45, 50, 55, 59, 64],
+    bass4: [28, 33, 38, 43],
+    baglamas: [62, 69, 74]
+  };
+
+  function solveChordFingering(midis, openMidis) {
+    const S = openMidis.length;
+    const uniq = [...new Set(midis)].sort((a, b) => a - b);
+    const candidatesPerNote = uniq.map(m => {
+      const opts = [];
+      for (let sIdx = 0; sIdx < S; sIdx++) {
+        const fret = m - openMidis[sIdx];
+        if (fret >= 0 && fret <= 24) opts.push({ strIdx: sIdx, fret, midi: m });
+      }
+      return opts;
+    });
+
+    let bestAssign = null;
+    let bestCount = -1;
+    let bestFits4 = false;
+    let bestMaxFret = Infinity;
+    let bestSpan = Infinity;
+    let bestSumFret = Infinity;
+
+    const used = new Array(S).fill(false);
+    const cur = [];
+    function dfs(i) {
+      const remainingPossible = uniq.length - i;
+      if (cur.length + remainingPossible < bestCount) return;
+      if (i === uniq.length) {
+        const cnt = cur.length;
+        if (cnt === 0) return;
+        let minFretPos = Infinity, maxFretPos = 0, maxFret = 0, sumFret = 0;
+        for (let k = 0; k < cnt; k++) {
+          const f = cur[k].fret;
+          if (f > maxFret) maxFret = f;
+          if (f > 0) {
+            if (f < minFretPos) minFretPos = f;
+            if (f > maxFretPos) maxFretPos = f;
+          }
+          sumFret += f;
+        }
+        const span = maxFretPos > 0 ? (maxFretPos - minFretPos) : 0;
+        const fits4 = span <= 4;
+        let better = false;
+        if (cnt > bestCount) better = true;
+        else if (cnt === bestCount) {
+          if (fits4 && !bestFits4) better = true;
+          else if (fits4 === bestFits4) {
+            if (fits4) {
+              if (maxFret < bestMaxFret || (maxFret === bestMaxFret && (sumFret < bestSumFret || (sumFret === bestSumFret && span < bestSpan)))) {
+                better = true;
+              }
+            } else {
+              if (span < bestSpan || (span === bestSpan && (maxFret < bestMaxFret || (maxFret === bestMaxFret && sumFret < bestSumFret)))) {
+                better = true;
+              }
+            }
+          }
+        }
+        if (better) {
+          bestCount = cnt;
+          bestFits4 = fits4;
+          bestMaxFret = maxFret;
+          bestSpan = span;
+          bestSumFret = sumFret;
+          bestAssign = cur.slice();
+        }
+        return;
+      }
+      const opts = candidatesPerNote[i];
+      for (let o = 0; o < opts.length; o++) {
+        const opt = opts[o];
+        if (!used[opt.strIdx]) {
+          used[opt.strIdx] = true;
+          cur.push(opt);
+          dfs(i + 1);
+          cur.pop();
+          used[opt.strIdx] = false;
+        }
+      }
+      // Also allow skipping this note if not all notes can fit simultaneously
+      dfs(i + 1);
+    }
+    dfs(0);
+    return bestAssign || [];
+  }
+
+  function fixChordTablature(svg, analysis, tabPreset) {
+    if (!svg || !analysis || !tabPreset || !TAB_TUNING_MIDIS[tabPreset]) return;
+    const openMidis = TAB_TUNING_MIDIS[tabPreset]; // low-to-high string pitch
+    const numStrings = openMidis.length;
+    const tabNums = Array.from(svg.querySelectorAll('.abcjs-tab-number'));
+    if (tabNums.length === 0) return;
+
+    // Collect non-rest, non-endTie notes in DOM/voice order matching tab columns
+    const voiceNotes = analysis.notes.filter(n => !n.isRest && n.pitches && n.pitches.length > 0 && !n.pitches.every(p => p.endTie));
+    if (voiceNotes.length === 0) return;
+
+    const wrappers = Array.from(svg.querySelectorAll('g.abcjs-staff-wrapper'));
+    const wrapperLines = new Map();
+    wrappers.forEach(w => {
+      const staves = Array.from(w.querySelectorAll('.abcjs-staff'));
+      if (staves.length < 2) return;
+      const tabStaff = staves[staves.length - 1];
+      const ys = new Set();
+      tabStaff.querySelectorAll('path').forEach(p => {
+        const b = p.getBBox();
+        if (b && b.width > 20 && b.height < 2) ys.add(Number(b.y.toFixed(2)));
+      });
+      const sortedYs = [...ys].sort((a, b) => a - b); // top = highest string, bottom = lowest string
+      if (sortedYs.length >= numStrings) wrapperLines.set(w, sortedYs.slice(sortedYs.length - numStrings));
+    });
+
+    // Measure average baseline dy from existing tab numbers relative to their closest string line
+    let dySum = 0, dyCnt = 0;
+    tabNums.forEach(t => {
+      const w = t.closest('g.abcjs-staff-wrapper');
+      const ys = wrapperLines.get(w);
+      if (!ys) return;
+      const yVal = parseFloat(t.getAttribute('y'));
+      if (!Number.isFinite(yVal)) return;
+      let bestDist = Infinity, bestDiff = 0;
+      ys.forEach(sy => {
+        const d = Math.abs(yVal - sy);
+        if (d < bestDist) { bestDist = d; bestDiff = yVal - sy; }
+      });
+      if (bestDist < 12) { dySum += bestDiff; dyCnt++; }
+    });
+    const dy = dyCnt > 0 ? (dySum / dyCnt) : 4.2;
+
+    // Group tab numbers by (wrapper, x-column)
+    const groups = [];
+    const groupMap = new Map();
+    tabNums.forEach(t => {
+      const w = t.closest('g.abcjs-staff-wrapper');
+      const xVal = parseFloat(t.getAttribute('x'));
+      const wIdx = wrappers.indexOf(w);
+      const key = `${wIdx}_${Math.round(xVal * 2)}`;
+      if (!groupMap.has(key)) {
+        const g = { wrapper: w, els: [] };
+        groupMap.set(key, g);
+        groups.push(g);
+      }
+      groupMap.get(key).els.push(t);
+    });
+
+    const count = Math.min(groups.length, voiceNotes.length);
+    for (let i = 0; i < count; i++) {
+      const note = voiceNotes[i];
+      const grp = groups[i];
+      if (!note.isChord || note.pitches.length < 2) continue;
+      const ys = wrapperLines.get(grp.wrapper);
+      if (!ys) continue;
+      const sh = getVoiceOctaveShift(note.clef);
+      const midis = note.pitches.map(p => p.midi + sh);
+      const assigned = solveChordFingering(midis, openMidis);
+      // Sort assigned top-to-bottom on tab staff (highest strIdx first)
+      assigned.sort((a, b) => b.strIdx - a.strIdx);
+      for (let k = 0; k < grp.els.length; k++) {
+        const el = grp.els[k];
+        if (k < assigned.length) {
+          const item = assigned[k];
+          const lineIdxFromTop = (numStrings - 1) - item.strIdx;
+          const targetY = ys[lineIdxFromTop] + dy;
+          el.textContent = String(item.fret);
+          el.setAttribute('y', targetY.toFixed(2));
+        } else {
+          el.remove();
+        }
+      }
+    }
   }
 
   function fixWrappedEndingNumbers(svg) {
@@ -1060,6 +1313,9 @@
     if (sSel) sSel.value = state.sound;
     const sMob = document.getElementById('sel-sound-mob');
     if (sMob) sMob.value = state.sound;
+    document.querySelectorAll('#settings-clef-change-seg button, #mob-clef-change-seg button').forEach(btn => {
+      btn.classList.toggle('is-active', btn.dataset.clefMode === state.clefChangeMode);
+    });
 
     const ed = document.getElementById('abc-text-editor');
     if (!opts.skipEditorValueSync && ed && document.activeElement !== ed) {
@@ -1103,6 +1359,22 @@
     }
 
     syncHeaderInputs();
+
+    const staffSelEl = document.getElementById('sel-staff');
+    if (staffSelEl) {
+      const vCount = (state.analysis && state.analysis.voicesMeta && state.analysis.voicesMeta.length) || 1;
+      const linesAfterK = (() => {
+        const arr = String(state.abcText || '').split('\n');
+        const kIdx = arr.findIndex(l => /^\s*K\s*:/.test(l));
+        return kIdx >= 0 ? arr.slice(kIdx + 1).join('\n') : '';
+      })();
+      const hasMidTuneClef = /\[K:[^\]]*clef=/i.test(linesAfterK) || /^\s*K\s*:[^\n]*clef=/im.test(linesAfterK);
+      const unsupported = vCount > 2 || hasMidTuneClef;
+      staffSelEl.disabled = unsupported;
+      staffSelEl.title = unsupported
+        ? 'Δεν υποστηρίζεται αλλαγή κλειδιού σε αρχείο με περισσότερες από 2 φωνές ή ενδιάμεση αλλαγή κλειδιού'
+        : 'Πεντάγραμμο / Κλειδί';
+    }
 
     const tripBtn = document.getElementById('btn-triplet');
     tripBtn.classList.toggle('is-active', state.tripletRemaining > 0);
@@ -1209,7 +1481,7 @@
         ABCJS.renderAbc('abc-paper', displayAbc, renderOpts);
         renderOk = true;
       } catch (err) {
-        console.error('[AbcPentagram] renderAbc error (with wrap):', err);
+        console.warn('[AbcPentagram] renderAbc wrap fallback:', err);
         if (renderOpts.wrap) {
           delete renderOpts.wrap;
           renderOpts.staffwidth = unscaledStaffWidth;
@@ -1224,6 +1496,7 @@
       if (renderOk) {
         const renderedSvg = document.querySelector('#abc-paper svg');
         fixWrappedEndingNumbers(renderedSvg);
+        if (useTab) fixChordTablature(renderedSvg, state.analysis, state.tabPreset);
         trimSvgToContentWidth(renderedSvg, effectiveScale);
         if (state.lastRenderError) {
           state.lastRenderError = false;
@@ -1418,8 +1691,34 @@
       canFlat: false, flatTitle: 'Ύφεση (♭)',
       canNat: false, natTitle: 'Φυσική (♮)',
       canDelete: !none, deleteTitle: none ? 'Δεν υπάρχει επιλεγμένη νότα' : 'Διαγραφή (Del)',
-      canChord: isSingle, chordTitle: none ? 'Δεν υπάρχει επιλεγμένη νότα' : (isMulti ? 'Ισχύει μόνο για μία νότα' : 'Συγχορδία στην επιλεγμένη νότα')
+      canChord: isSingle, chordTitle: none ? 'Δεν υπάρχει επιλεγμένη νότα' : (isMulti ? 'Ισχύει μόνο για μία νότα' : 'Συγχορδία στην επιλεγμένη νότα'),
+      chordMode: 'join',
+      canChordJoinSplit: false,
+      chordJoinSplitTitle: 'Επίλεξε 2 ή περισσότερες συνεχόμενες νότες',
+      chordJoinSplitLabel: 'Ένωση νοτών',
+      chordJoinSplitKbd: 'Ctrl+G'
     };
+
+    if (isSingle && single && !single.isRest && single.isChord) {
+      caps.chordMode = 'split';
+      caps.chordJoinSplitLabel = 'Χωρισμός νοτών';
+      caps.chordJoinSplitKbd = 'Ctrl+Shift+G';
+      const sv = M.validateSplitChordNote(single);
+      if (sv.ok) {
+        caps.canChordJoinSplit = true;
+        caps.chordJoinSplitTitle = 'Χωρισμός σε ξεχωριστές νότες (Ctrl+Shift+G)';
+      } else {
+        caps.chordJoinSplitTitle = sv.reason;
+      }
+    } else if (isMulti) {
+      const jv = M.validateJoinNotesSelection(state.abcText, state.analysis, selList);
+      if (jv.ok) {
+        caps.canChordJoinSplit = true;
+        caps.chordJoinSplitTitle = 'Ένωση νοτών: ακούγονται μαζί (Ctrl+G)';
+      } else {
+        caps.chordJoinSplitTitle = jv.reason;
+      }
+    }
 
     if (none) {
       caps.pitchUpTitle = 'Δεν υπάρχει επιλεγμένη νότα';
@@ -1522,6 +1821,25 @@
     setBtn('btn-acc-nat', c.canNat, c.natTitle);
     setBtn('btn-delete-note', c.canDelete, c.deleteTitle);
     setBtn('btn-chord-modal', c.canChord, c.chordTitle);
+    const jBtn = document.getElementById('btn-chord-join-split');
+    if (jBtn) {
+      jBtn.disabled = !c.canChordJoinSplit;
+      jBtn.title = c.chordJoinSplitTitle;
+      jBtn.setAttribute('aria-label', c.chordJoinSplitTitle);
+      const u = jBtn.querySelector('use');
+      if (u) u.setAttribute('href', c.chordMode === 'split' ? '#ic-chord-split' : '#ic-chord-join');
+    }
+    const jMenu = document.getElementById('btn-chord-join-menu');
+    if (jMenu) {
+      jMenu.disabled = !c.canChordJoinSplit;
+      jMenu.title = c.chordJoinSplitTitle;
+      const u = jMenu.querySelector('use');
+      if (u) u.setAttribute('href', c.chordMode === 'split' ? '#ic-chord-split' : '#ic-chord-join');
+      const lbl = jMenu.querySelector('.mi-main > span');
+      if (lbl) lbl.textContent = c.chordJoinSplitLabel;
+      const kbd = jMenu.querySelector('.kbd');
+      if (kbd) kbd.textContent = c.chordJoinSplitKbd;
+    }
   }
 
   // Item 1: New note inherits previous note/rest base duration (never dotted, never triplet; default 1/4)
@@ -1542,19 +1860,17 @@
     if (prev.inTuplet) d = d * 1.5; // undo triplet 2/3 scaling -> base note value
     const cleanDurs = [1, 0.5, 0.25, 0.125, 0.0625, 0.03125];
     for (const bd of cleanDurs) {
-      if (Math.abs(d - bd) < 0.004 || Math.abs(d - bd * 1.5) < 0.004) return bd;
+      if (d >= bd - 0.0005) return bd;
     }
-    // Nearest clean power-of-2 duration
-    let best = 0.25, bestDist = Infinity;
-    for (const bd of cleanDurs) {
-      const dist = Math.abs(d - bd);
-      if (dist < bestDist) { bestDist = dist; best = bd; }
-    }
-    return best;
+    return 0.03125;
   }
 
   // --- Mutations (Surgical Text Edits) ---
   function applyTextMutation(nextText, nextSelIdx, nextCursorIdx, nextSelSet, opts) {
+    const preSel = (opts && opts.preSel) ? opts.preSel : captureSelection();
+    if (!(opts && opts.keepClefBanner)) dismissClefBanner();
+    if (!(opts && opts.keepKeyBanner)) dismissKeyBanner();
+    if (!(opts && opts.keepMxlBanner)) dismissMxlBanner();
     state.abcText = nextText;
     state.dirty = true;
     state.rebarDismissed = false;
@@ -1571,7 +1887,7 @@
     if (ed) ed.value = state.abcText;
     updateLineNumbers();
     renderAll({ skipEditorValueSync: true });
-    if (!(opts && opts.skipHistory)) pushHistory();
+    if (!(opts && opts.skipHistory)) pushHistory(preSel);
   }
 
   function insertNote(midi, diatonicOpt, cursorNoteIdxOpt, voiceIdxOpt) {
@@ -1611,6 +1927,7 @@
     const insMode = state.insertBeforeFirst ? 'before' : 'after';
     const nextDur = isTripletStart ? 0.125 : (state.insertBeforeFirst ? 0.25 : getInheritedNoteDuration(cIdx, vIdx));
     const prevRef = state.lastInsertedRef ? { ...state.lastInsertedRef } : null;
+    const preSel = captureSelection();
 
     const res = M.insertNoteInAbc(state.abcText, state.analysis, {
       midi,
@@ -1656,7 +1973,7 @@
       }
     }
 
-    applyTextMutation(res.abcText, undefined, undefined, undefined, { skipHistory: true });
+    applyTextMutation(res.abcText, undefined, undefined, undefined, { skipHistory: true, preSel });
 
     if (state.analysis && state.analysis.notes.length > 0) {
       let pickedIdx = state.analysis.notes.length - 1;
@@ -1681,7 +1998,69 @@
       }
       renderSelectionAndCursor();
     }
-    pushHistory();
+    pushHistory(preSel);
+  }
+
+  function doJoinNotesToChord() {
+    flushPendingTextSync();
+    dismissKeyBanner();
+    const caps = computeSelectionCapabilities();
+    if (!caps.canChordJoinSplit || caps.chordMode !== 'join') return false;
+    const selList = getSelectedIndicesList();
+    const preSel = captureSelection();
+    const firstRef = getVoiceNotePos(state.analysis, selList[0]);
+    const lastRef = getVoiceNotePos(state.analysis, selList[selList.length - 1]);
+    const prevRef = state.lastInsertedRef ? { ...state.lastInsertedRef } : null;
+    const res = M.joinNotesToChordInAbc(state.abcText, state.analysis, selList, ABCJS);
+    if (!res.ok) return false;
+    const mergedCount = selList.length;
+    if (prevRef && firstRef && lastRef && prevRef.voiceIdx === firstRef.voiceIdx) {
+      if (prevRef.voiceNotePos >= firstRef.voiceNotePos && prevRef.voiceNotePos <= lastRef.voiceNotePos) {
+        state.lastInsertedRef = { voiceIdx: firstRef.voiceIdx, voiceNotePos: firstRef.voiceNotePos };
+      } else if (prevRef.voiceNotePos > lastRef.voiceNotePos) {
+        state.lastInsertedRef = { voiceIdx: prevRef.voiceIdx, voiceNotePos: prevRef.voiceNotePos - (mergedCount - 1) };
+      }
+    }
+    const targetIdx = selList[0];
+    applyTextMutation(res.abcText, targetIdx, targetIdx, new Set([targetIdx]), { skipHistory: true, preSel });
+    const chordNote = getSelectedNote();
+    if (chordNote && !chordNote.isRest && chordNote.pitches.length) {
+      const sh = getVoiceOctaveShift(chordNote.clef);
+      chordNote.pitches.forEach(p => playTone(p.midi + sh, 0.28));
+    }
+    pushHistory(preSel);
+    return true;
+  }
+
+  function doSplitChordToNotes() {
+    flushPendingTextSync();
+    dismissKeyBanner();
+    const caps = computeSelectionCapabilities();
+    if (!caps.canChordJoinSplit || caps.chordMode !== 'split') return false;
+    const selList = getSelectedIndicesList();
+    const targetIdx = selList[0];
+    const preSel = captureSelection();
+    const targetRef = getVoiceNotePos(state.analysis, targetIdx);
+    const prevRef = state.lastInsertedRef ? { ...state.lastInsertedRef } : null;
+    const res = M.splitChordToNotesInAbc(state.abcText, state.analysis, targetIdx, ABCJS);
+    if (!res.ok) return false;
+    const count = res.splitCount || 1;
+    if (prevRef && targetRef && prevRef.voiceIdx === targetRef.voiceIdx) {
+      if (prevRef.voiceNotePos === targetRef.voiceNotePos) {
+        state.lastInsertedRef = { voiceIdx: targetRef.voiceIdx, voiceNotePos: targetRef.voiceNotePos };
+      } else if (prevRef.voiceNotePos > targetRef.voiceNotePos) {
+        state.lastInsertedRef = { voiceIdx: prevRef.voiceIdx, voiceNotePos: prevRef.voiceNotePos + (count - 1) };
+      }
+    }
+    const nextSet = new Set();
+    for (let k = 0; k < count; k++) nextSet.add(targetIdx + k);
+    applyTextMutation(res.abcText, targetIdx, targetIdx + count - 1, nextSet, { skipHistory: true, preSel });
+    for (let k = 0; k < count; k++) {
+      const sn = state.analysis && state.analysis.notes[targetIdx + k];
+      if (sn && !sn.isRest && sn.pitches[0]) playTone(sn.pitches[0].midi + getVoiceOctaveShift(sn.clef), 0.24);
+    }
+    pushHistory(preSel);
+    return true;
   }
 
   function stepSelectedPitch(dir) {
@@ -1873,9 +2252,12 @@
   }
 
   let pendingLoadText = null;
-  function requestLoadAbcText(text, skipDirtyCheck) {
+  let pendingLoadMxlMeta = null;
+  let isOpeningFile = false;
+  function requestLoadAbcText(text, skipDirtyCheck, mxlMeta) {
     if (!skipDirtyCheck && state.dirty) {
       pendingLoadText = text;
+      pendingLoadMxlMeta = mxlMeta || null;
       openModal(`
         <div class="modal-head"><strong>Μη αποθηκευμένες αλλαγές</strong><button class="btn" type="button" data-close>✕</button></div>
         <div class="modal-body"><p style="margin:0;line-height:1.5;">Υπάρχουν αλλαγές που δεν έχουν αποθηκευτεί. Θέλεις να ανοίξεις τη νέα παρτιτούρα;</p></div>
@@ -1904,6 +2286,7 @@
         btn.addEventListener('click', () => {
           closeModal();
           loadCleanTune(t.raw);
+          if (mxlMeta) showMxlBanner(mxlMeta);
         });
         listEl.appendChild(btn);
       });
@@ -1912,9 +2295,13 @@
 
     closeModal();
     loadCleanTune(tunes[0] ? tunes[0].raw : text);
+    if (mxlMeta) showMxlBanner(mxlMeta);
   }
 
   function loadCleanTune(raw) {
+    dismissClefBanner();
+    dismissKeyBanner();
+    dismissMxlBanner();
     const normalized = String(raw || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
     state.abcText = normalized;
     state.dirty = false;
@@ -1951,8 +2338,9 @@
   }
 
   function readAbcFileObject(file) {
-    if (!file) return;
-    if (file.size > 500 * 1024) {
+    if (!file || isOpeningFile) return;
+    const isMxl = /\.(mxl|musicxml|xml)$/i.test(file.name || '');
+    if (!isMxl && file.size > 500 * 1024) {
       openModal(`
         <div class="modal-head"><strong>Πολύ μεγάλο αρχείο</strong><button class="btn" type="button" data-close>✕</button></div>
         <div class="modal-body"><p style="margin:0;">Το μέγιστο επιτρεπόμενο μέγεθος είναι 500 KB.</p></div>
@@ -1960,22 +2348,79 @@
       `);
       return;
     }
+    if (isMxl) {
+      isOpeningFile = true;
+      const inp = document.getElementById('inp-open-file');
+      if (inp) inp.disabled = true;
+      const mxlEl = document.getElementById('mxl-info-banner');
+      const mxlTxt = document.getElementById('mxl-info-text');
+      if (mxlEl && mxlTxt) {
+        mxlTxt.textContent = 'Άνοιγμα αρχείου…';
+        mxlEl.classList.add('is-visible');
+      }
+    }
     const reader = new FileReader();
-    reader.onload = () => {
-      const txt = decodeAbcBuffer(reader.result);
-      if (txt !== null) requestLoadAbcText(txt, false);
+    reader.onerror = () => {
+      if (isMxl) {
+        isOpeningFile = false;
+        dismissMxlBanner();
+        const inp = document.getElementById('inp-open-file');
+        if (inp) inp.disabled = false;
+        openModal(`
+          <div class="modal-head"><strong>Αδυναμία ανοίγματος</strong><button class="btn" type="button" data-close>✕</button></div>
+          <div class="modal-body"><p style="margin:0;">Το αρχείο δεν διαβάστηκε.</p></div>
+          <div class="modal-foot"><button class="btn btn-primary" type="button" data-close>Εντάξει</button></div>
+        `);
+      }
+    };
+    reader.onload = async () => {
+      if (!isMxl) {
+        const txt = decodeAbcBuffer(reader.result);
+        if (txt === null) return;
+        // Κάθε παρτιτούρα ABC έχει γραμμή K: — αλλιώς το αρχείο (π.χ. PDF) θα αντικαθιστούσε την ανοιχτή
+        if (!/^[ \t\uFEFF]*K:/m.test(txt)) {
+          openModal(`
+            <div class="modal-head"><strong>Αδυναμία ανοίγματος</strong><button class="btn" type="button" data-close>✕</button></div>
+            <div class="modal-body"><p style="margin:0;">Το αρχείο δεν είναι παρτιτούρα ABC ή MusicXML.</p></div>
+            <div class="modal-foot"><button class="btn btn-primary" type="button" data-close>Εντάξει</button></div>
+          `);
+          return;
+        }
+        requestLoadAbcText(txt, false, null);
+        return;
+      }
+      try {
+        if (!window.MxlImport || typeof window.MxlImport.importMusicXml !== 'function') {
+          throw { userMessage: 'Δεν φορτώθηκε ο μετατροπέας MusicXML.' };
+        }
+        const res = await window.MxlImport.importMusicXml(reader.result);
+        isOpeningFile = false;
+        dismissMxlBanner();
+        requestLoadAbcText(res.abc, false, { total: res.total, diff: res.diff, drums: res.drums });
+      } catch (e) {
+        isOpeningFile = false;
+        dismissMxlBanner();
+        const inp = document.getElementById('inp-open-file');
+        if (inp) inp.disabled = false;
+        const msg = (e && e.userMessage) ? e.userMessage : 'Το αρχείο δεν ανοίγει. Ίσως είναι χαλασμένο.';
+        openModal(`
+          <div class="modal-head"><strong>Αδυναμία ανοίγματος</strong><button class="btn" type="button" data-close>✕</button></div>
+          <div class="modal-body"><p style="margin:0;">${escHtml(msg)}</p></div>
+          <div class="modal-foot"><button class="btn btn-primary" type="button" data-close>Εντάξει</button></div>
+        `);
+      }
     };
     reader.readAsArrayBuffer(file);
   }
 
   function openLoadModal() {
     openModal(`
-      <div class="modal-head"><strong>Άνοιγμα παρτιτούρας ABC</strong><button class="btn" type="button" data-close>✕</button></div>
+      <div class="modal-head"><strong>Άνοιγμα παρτιτούρας</strong><button class="btn" type="button" data-close>✕</button></div>
       <div class="modal-body">
         <div id="drop-zone-modal" class="drop-zone">
-          Σύρε εδώ ένα αρχείο .abc ή .txt (έως 500 KB)
+          Αρχείο ABC ή MusicXML (.mxl) από MuseScore, Sibelius, Finale
           <div style="margin-top:8px;">
-            <input id="inp-open-file" type="file" accept=".abc,.txt,text/plain">
+            <input id="inp-open-file" type="file" accept=".abc,.txt,.mxl,.musicxml,.xml,text/plain,application/xml,text/xml">
           </div>
         </div>
         <label style="font-size:0.84rem;font-weight:700;">Ή επικόλλησε κείμενο ABC:
@@ -2195,7 +2640,7 @@
       try {
         ABCJS.renderAbc(host, pdfAbc, pdfOpts);
       } catch (wrapErr) {
-        console.error('[AbcPentagram] PDF renderAbc error (with wrap):', wrapErr);
+        console.warn('[AbcPentagram] PDF renderAbc wrap fallback:', wrapErr);
         if (pdfOpts.wrap) {
           delete pdfOpts.wrap;
           host.innerHTML = '';
@@ -2207,6 +2652,7 @@
       const svg = host.querySelector('svg');
       if (!svg) throw new Error('Κενή παρτιτούρα');
       fixWrappedEndingNumbers(svg);
+      if (usePdfTab) fixChordTablature(svg, state.analysis, state.tabPreset);
 
       // B2.1: Verify every rendered text character exists in DejaVuSans.ttf cmap
       if (pdfFontCodepoints && pdfFontCodepoints.size > 0) {
@@ -2400,6 +2846,7 @@
         <p>Πάτησε <strong>ABC</strong> κάτω αριστερά για να γράψεις με το συμβολισμό της ABC ή απλά να δεις τη μελωδία γραμμένη σε αυτή τη μορφή.</p>
         ${fbHtml}
         ${copyHtml}
+        <p style="margin-bottom:4px;font-size:12px;color:var(--muted);">Εισαγωγή MusicXML: xml2abc του Willem Vree (LGPL).</p>
         <p style="margin-bottom:0;font-size:12px;color:var(--muted);">Άδειες: <a href="LICENSE" target="_blank" rel="noopener noreferrer">LICENSE</a> (MIT) · <a href="LICENSE-CONTENT.md" target="_blank" rel="noopener noreferrer">LICENSE-CONTENT.md</a> (CC BY 4.0) · <a href="THIRD_PARTY.md" target="_blank" rel="noopener noreferrer">THIRD_PARTY.md</a> (ABCJS, jsPDF, svg2pdf, DejaVu Sans, Font Awesome Free — CC BY 4.0).</p>
       </div>
       <div class="modal-foot"><button class="btn btn-primary" type="button" data-close>Κλείσιμο</button></div>
@@ -2518,6 +2965,14 @@
     setCtxAct('sharp', caps.canSharp, caps.sharpTitle);
     setCtxAct('flat', caps.canFlat, caps.flatTitle);
     setCtxAct('nat', caps.canNat, caps.natTitle);
+    setCtxAct('chord-join-split', caps.canChordJoinSplit, caps.chordJoinSplitTitle);
+    const ctxJoinBtn = menu.querySelector('[data-ctx-act="chord-join-split"]');
+    if (ctxJoinBtn) {
+      const u = ctxJoinBtn.querySelector('use');
+      if (u) u.setAttribute('href', caps.chordMode === 'split' ? '#ic-chord-split' : '#ic-chord-join');
+      const sp = ctxJoinBtn.querySelector('span');
+      if (sp) sp.textContent = caps.chordJoinSplitLabel;
+    }
     setCtxAct('chord', caps.canChord, caps.chordTitle);
     setCtxAct('delete', caps.canDelete, caps.deleteTitle);
 
@@ -2624,6 +3079,12 @@
       else if (act === 'cut') { closeNoteContextMenu(); doCutSelection(); }
       else if (act === 'paste') { closeNoteContextMenu(); doPasteSelection(); }
       else if (act === 'chord') { closeNoteContextMenu(); openChordModal(); }
+      else if (act === 'chord-join-split') {
+        closeNoteContextMenu();
+        const caps = computeSelectionCapabilities();
+        if (caps.chordMode === 'split') doSplitChordToNotes();
+        else doJoinNotesToChord();
+      }
       else if (act === 'delete') { closeNoteContextMenu(); doDeleteSelection(); }
     }
   });
@@ -2779,9 +3240,10 @@
       if (refAfter && refAfter.voiceIdx === state.activeVoice) insertPos = refAfter.voiceNotePos + 1;
     }
     const prevRef = state.lastInsertedRef ? { ...state.lastInsertedRef } : null;
+    const preSel = captureSelection();
     const res = M.pasteNotesInAbc(state.abcText, state.analysis, afterIdx, state.activeVoice, state.clipboardItems);
     if (res.ok) {
-      applyTextMutation(res.abcText, undefined, undefined, undefined, { skipHistory: true });
+      applyTextMutation(res.abcText, undefined, undefined, undefined, { skipHistory: true, preSel });
       const newVoiceCount = state.analysis ? state.analysis.notes.filter(n => n.voiceIdx === state.activeVoice).length : 0;
       const addedCount = Math.max(0, newVoiceCount - prevVoiceCount);
       if (prevRef && prevRef.voiceIdx === state.activeVoice && addedCount > 0 && insertPos <= prevRef.voiceNotePos) {
@@ -2790,7 +3252,7 @@
         state.lastInsertedRef = prevRef;
       }
       renderSelectionAndCursor();
-      pushHistory();
+      pushHistory(preSel);
     }
   }
 
@@ -2937,6 +3399,9 @@
   // --- Bottom Dock Terminal & Resizer ---
   const abcEditor = document.getElementById('abc-text-editor');
   abcEditor.addEventListener('input', () => {
+    dismissClefBanner();
+    dismissKeyBanner();
+    dismissMxlBanner();
     updateLineNumbers();
     clearTimeout(textSyncTimer);
     textSyncTimer = setTimeout(() => {
@@ -3096,6 +3561,9 @@
   // --- Score Header Strip Controls ---
   document.getElementById('inp-title').addEventListener('input', e => {
     flushPendingTextSync();
+    dismissClefBanner();
+    dismissKeyBanner();
+    dismissMxlBanner();
     state.abcText = M.updateHeaderInAbc(state.abcText, 'title', e.target.value);
     state.dirty = true;
     const ed = document.getElementById('abc-text-editor');
@@ -3106,6 +3574,9 @@
 
   document.getElementById('inp-composer').addEventListener('input', e => {
     flushPendingTextSync();
+    dismissClefBanner();
+    dismissKeyBanner();
+    dismissMxlBanner();
     state.abcText = M.updateHeaderInAbc(state.abcText, 'composer', e.target.value);
     state.dirty = true;
     const ed = document.getElementById('abc-text-editor');
@@ -3133,40 +3604,116 @@
     } else {
       state.keyInfoText = '';
     }
-    applyTextMutation(res.abcText);
+    applyTextMutation(res.abcText, undefined, undefined, undefined, { keepKeyBanner: true });
   };
   document.getElementById('sel-key').addEventListener('change', e => handleKeyChange(e.target.value));
 
   let pendingDropLhClef = null;
-  const applySingleStaffFromGrand = (val) => {
-    const nextAbc = M.convertGrandToSingleStaff(state.abcText, val);
-    state.activeVoice = 0;
-    if (state.lastInsertedRef && state.lastInsertedRef.voiceIdx !== 0) {
-      state.lastInsertedRef = null;
+  let clefChangeCtx = null;
+  let clefBannerTimer = null;
+
+  function dismissClefBanner() {
+    clearTimeout(clefBannerTimer);
+    clefBannerTimer = null;
+    clefChangeCtx = null;
+    const el = document.getElementById('clef-info-banner');
+    if (el) el.classList.remove('is-visible');
+  }
+
+  function showClefBanner(mode) {
+    const el = document.getElementById('clef-info-banner');
+    const txt = document.getElementById('clef-info-text');
+    const btn = document.getElementById('btn-clef-switch-mode');
+    if (!el || !txt || !btn) return;
+    if (mode === 'notes') {
+      txt.textContent = 'Άλλαξε το κλειδί. Οι νότες έμειναν ίδιες.';
+      btn.textContent = 'Κράτησε τις θέσεις';
+    } else {
+      txt.textContent = 'Άλλαξε το κλειδί. Οι θέσεις έμειναν ίδιες, οι νότες άλλαξαν.';
+      btn.textContent = 'Κράτησε τις νότες';
     }
-    applyTextMutation(nextAbc, 0, null);
-    scrollPianoToOctave((val === 'bass' || val === 'bass-8') ? 2 : 3);
+    el.classList.add('is-visible');
+    clearTimeout(clefBannerTimer);
+    clefBannerTimer = setTimeout(() => {
+      el.classList.remove('is-visible');
+    }, 8000);
+  }
+
+  function buildClefChangedAbc(origAbc, oldClef, targetStaffVal, mode) {
+    const normOrig = String(origAbc || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+    if (targetStaffVal === 'grand') {
+      const shifted = M.transposeVoiceClefInAbc(normOrig, oldClef, 'treble', mode, 0).replace(/\r\n/g, '\n');
+      const hasV2 = /^\s*V\s*:\s*2/m.test(shifted);
+      if (hasV2) return shifted.split('\n').filter(l => l.trim() !== '').join('\n');
+      const lines = shifted.split('\n');
+      const kIdx = lines.findIndex(l => /^\s*K\s*:/.test(l));
+      const headLines = (kIdx >= 0 ? lines.slice(0, kIdx + 1) : lines).filter(l => l.trim() !== '');
+      const bodyLines = (kIdx >= 0 ? lines.slice(kIdx + 1) : []).filter(l => l.trim() !== '');
+      const head = headLines.join('\n').replace(/\s+clef=\S+/gi, '');
+      const mWhole = state.analysis ? M.getMeterWhole(state.analysis.hdr.meter) : 1.0;
+      const uWhole = state.analysis ? state.analysis.hdr.unitWhole : 0.125;
+      const restLen = M.wholeToAbcLen(mWhole === Infinity ? 1.0 : mWhole, uWhole);
+      const bodyClean = bodyLines.length > 0 ? bodyLines.join('\n') : `z${restLen}`;
+      const cleanSingle = `${head}\n${bodyClean}`;
+      const singleAnalysis = M.analyzeAbc(cleanSingle, ABCJS, { pickupWhole: state.pickupWhole });
+      const lhBody = bodyLines.length > 0 ? M.buildMatchingRestVoice(cleanSingle, singleAnalysis, 0) : `z${restLen}`;
+      return `${head}\n%%score {1 2}\nV:1 clef=treble\n${bodyClean}\nV:2 clef=bass\n${lhBody}`;
+    }
+    const wasGrand = /^\s*V\s*:\s*2/m.test(normOrig) || /%%\s*score/i.test(normOrig);
+    if (wasGrand) {
+      const singleBase = M.convertGrandToSingleStaff(normOrig, targetStaffVal);
+      return M.transposeVoiceClefInAbc(singleBase, 'treble', targetStaffVal, mode, 0).split('\n').filter(l => l.trim() !== '').join('\n');
+    }
+    const shifted = M.transposeVoiceClefInAbc(normOrig, oldClef, targetStaffVal, mode, 0);
+    return M.updateHeaderInAbc(shifted, 'clef', targetStaffVal).split('\n').filter(l => l.trim() !== '').join('\n');
+  }
+
+  const executeClefTransition = (origAbc, oldClef, targetStaffVal, mode, preSel, origLastRef, hadNotes) => {
+    const nextAbc = buildClefChangedAbc(origAbc, oldClef, targetStaffVal, mode);
+    state.activeVoice = 0;
+    if (origLastRef && origLastRef.voiceIdx === 1 && targetStaffVal !== 'grand') {
+      state.lastInsertedRef = null;
+    } else if (origLastRef) {
+      state.lastInsertedRef = { ...origLastRef };
+    }
+    applyTextMutation(nextAbc, undefined, undefined, undefined, { skipHistory: true, preSel });
+    const maxLen = state.analysis && state.analysis.notes ? state.analysis.notes.length : 0;
+    if (targetStaffVal !== 'grand' && preSel && preSel.selectedNoteIdx >= maxLen && maxLen > 0) {
+      applySelectionSnapshot({ selectedNoteIdx: 0, selectedIndices: [0], cursorNoteIdx: null, insertBeforeFirst: false });
+    } else {
+      applySelectionSnapshot(preSel);
+    }
+    renderSelectionAndCursor();
+    pushHistory(preSel);
+    scrollPianoToOctave((targetStaffVal === 'bass' || targetStaffVal === 'bass-8') ? 2 : 3);
+    if (hadNotes && oldClef !== (targetStaffVal === 'grand' ? 'treble' : targetStaffVal)) {
+      clefChangeCtx = { origAbc, oldClef, targetStaffVal, mode, preSel, origLastRef, hadNotes };
+      showClefBanner(mode);
+    } else {
+      dismissClefBanner();
+    }
+  };
+
+  const applySingleStaffFromGrand = (val) => {
+    const preSel = captureSelection();
+    const origLastRef = state.lastInsertedRef ? { ...state.lastInsertedRef } : null;
+    const hasNotes = Boolean(state.analysis && state.analysis.notes.some(n => !n.isRest));
+    executeClefTransition(state.abcText, 'treble', val, state.clefChangeMode, preSel, origLastRef, hasNotes);
   };
 
   const handleStaffChange = (val) => {
     flushPendingTextSync();
     dismissKeyBanner();
+    dismissClefBanner();
     const currentlyGrand = state.analysis && state.analysis.staffMode === 'grand';
-    if (val === 'grand') {
-      const hasV2 = /^\s*V\s*:\s*2/m.test(state.abcText);
-      if (!hasV2) {
-        const lines = state.abcText.split('\n');
-        const kIdx = lines.findIndex(l => /^\s*K\s*:/.test(l));
-        const body = lines.slice(kIdx + 1).join('\n');
-        const head = lines.slice(0, kIdx + 1).join('\n').replace(/\s+clef=\S+/gi, '');
-        const mWhole = state.analysis ? M.getMeterWhole(state.analysis.hdr.meter) : 1.0;
-        const uWhole = state.analysis ? state.analysis.hdr.unitWhole : 0.125;
-        const restLen = M.wholeToAbcLen(mWhole === Infinity ? 1.0 : mWhole, uWhole);
-        const bodyClean = body.trim() ? body : `z${restLen}`;
-        applyTextMutation(`${head}\n%%score {1 2}\nV:1 clef=treble\n${bodyClean}\nV:2 clef=bass\nz${restLen}`);
-        return;
-      }
-    } else if (currentlyGrand) {
+    const oldClef = currentlyGrand
+      ? 'treble'
+      : ((state.analysis && state.analysis.voicesMeta && state.analysis.voicesMeta[0] && state.analysis.voicesMeta[0].clef) || 'treble');
+    const hasNotes = Boolean(state.analysis && state.analysis.notes.some(n => !n.isRest));
+    const preSel = captureSelection();
+    const origLastRef = state.lastInsertedRef ? { ...state.lastInsertedRef } : null;
+
+    if (currentlyGrand && val !== 'grand') {
       const lhNotes = (state.analysis && state.analysis.notes || []).filter(n => n.voiceIdx === 1 && !n.isRest);
       if (lhNotes.length === 0) {
         applySingleStaffFromGrand(val);
@@ -3183,10 +3730,39 @@
       `);
       return;
     }
-    applyTextMutation(M.updateHeaderInAbc(state.abcText, 'clef', val));
-    scrollPianoToOctave((val === 'bass' || val === 'bass-8') ? 2 : 3);
+    executeClefTransition(state.abcText, oldClef, val, state.clefChangeMode, preSel, origLastRef, hasNotes);
   };
   document.getElementById('sel-staff').addEventListener('change', e => handleStaffChange(e.target.value));
+  document.getElementById('btn-clef-switch-mode')?.addEventListener('click', () => {
+    if (!clefChangeCtx) return;
+    const ctx = clefChangeCtx;
+    const otherMode = ctx.mode === 'notes' ? 'positions' : 'notes';
+    const nextAbc = buildClefChangedAbc(ctx.origAbc, ctx.oldClef, ctx.targetStaffVal, otherMode);
+    state.activeVoice = 0;
+    if (ctx.origLastRef && ctx.origLastRef.voiceIdx === 1 && ctx.targetStaffVal !== 'grand') {
+      state.lastInsertedRef = null;
+    } else if (ctx.origLastRef) {
+      state.lastInsertedRef = { ...ctx.origLastRef };
+    }
+    applyTextMutation(nextAbc, undefined, undefined, undefined, { skipHistory: true, preSel: ctx.preSel });
+    applySelectionSnapshot(ctx.preSel);
+    renderSelectionAndCursor();
+    if (state.historyPos >= 0 && state.history[state.historyPos]) {
+      state.history[state.historyPos] = { snap: snapshot(), selBefore: ctx.preSel };
+      updateUndoButtons();
+    }
+    clefChangeCtx = { ...ctx, mode: otherMode };
+    showClefBanner(otherMode);
+  });
+  document.querySelectorAll('#settings-clef-change-seg, #mob-clef-change-seg').forEach(seg => {
+    seg.addEventListener('click', e => {
+      const b = e.target.closest('[data-clef-mode]');
+      if (!b) return;
+      state.clefChangeMode = b.dataset.clefMode === 'positions' ? 'positions' : 'notes';
+      renderAll();
+      saveToStorageImmediate();
+    });
+  });
 
   document.getElementById('rng-bpm').addEventListener('input', e => {
     flushPendingTextSync();
@@ -3315,16 +3891,17 @@
 
   const doRebarAll = () => {
     flushPendingTextSync();
+    const preSel = captureSelection();
     const prevRef = state.lastInsertedRef ? { ...state.lastInsertedRef } : null;
     const savedBeat = prevRef ? getVoiceBeatPos(state.analysis, prevRef) : null;
     const res = M.rebarFromBar(state.abcText, state.analysis, 0, state.pickupWhole);
     if (!res.ok) { if (res.message) showWarnBanner(res.message); return; }
-    applyTextMutation(res.abcText, undefined, undefined, undefined, { skipHistory: true });
+    applyTextMutation(res.abcText, undefined, undefined, undefined, { skipHistory: true, preSel });
     if (prevRef && savedBeat !== null) {
       state.lastInsertedRef = findRefByBeatPos(state.analysis, prevRef.voiceIdx, savedBeat);
       renderSelectionAndCursor();
     }
-    pushHistory();
+    pushHistory(preSel);
   };
   document.getElementById('btn-rebar-menu').addEventListener('click', () => { closePopovers(); doRebarAll(); });
   document.getElementById('btn-rebar-bars').addEventListener('click', doRebarAll);
@@ -3342,6 +3919,7 @@
   document.getElementById('btn-play-cursor-mob').addEventListener('click', () => { closePopovers(); startPlayback(true); });
   document.getElementById('btn-stop').addEventListener('click', stopPlayback);
   document.getElementById('btn-dismiss-warn').addEventListener('click', () => document.getElementById('warn-banner').classList.remove('is-visible'));
+  document.getElementById('btn-mxl-dismiss')?.addEventListener('click', dismissMxlBanner);
   document.getElementById('btn-key-ok').addEventListener('click', dismissKeyBanner);
   document.getElementById('btn-key-undo').addEventListener('click', () => { dismissKeyBanner(); doUndo(); });
 
@@ -3388,6 +3966,17 @@
   document.getElementById('btn-acc-nat').addEventListener('click', () => setSelectedAccidental('n'));
 
   document.getElementById('btn-chord-modal').addEventListener('click', openChordModal);
+  document.getElementById('btn-chord-join-split').addEventListener('click', () => {
+    const caps = computeSelectionCapabilities();
+    if (caps.chordMode === 'split') doSplitChordToNotes();
+    else doJoinNotesToChord();
+  });
+  document.getElementById('btn-chord-join-menu').addEventListener('click', () => {
+    closePopovers();
+    const caps = computeSelectionCapabilities();
+    if (caps.chordMode === 'split') doSplitChordToNotes();
+    else doJoinNotesToChord();
+  });
   document.getElementById('btn-delete-note').addEventListener('click', doDeleteSelection);
 
   document.getElementById('btn-save').addEventListener('click', () => { closePopovers(); openSaveModal(false); });
@@ -3447,7 +4036,8 @@
     }
     if (e.target.closest('[data-confirm-open-dirty]')) {
       const txt = pendingLoadText; pendingLoadText = null;
-      if (txt !== null) requestLoadAbcText(txt, true);
+      const meta = pendingLoadMxlMeta; pendingLoadMxlMeta = null;
+      if (txt !== null) requestLoadAbcText(txt, true, meta);
       return;
     }
     if (e.target.closest('[data-confirm-new-empty]')) { closeModal(); resetToEmptyScore(); return; }
@@ -3474,6 +4064,12 @@
     if (e.ctrlKey && e.key.toLowerCase() === 'z') { e.preventDefault(); doUndo(); return; }
     if (e.ctrlKey && e.key.toLowerCase() === 'y') { e.preventDefault(); doRedo(); return; }
     if (e.ctrlKey && e.key.toLowerCase() === 'a') { e.preventDefault(); doSelectAllInVoice(); return; }
+    if (e.ctrlKey && e.key.toLowerCase() === 'g') {
+      e.preventDefault();
+      if (e.shiftKey) doSplitChordToNotes();
+      else doJoinNotesToChord();
+      return;
+    }
     if (e.ctrlKey && e.key.toLowerCase() === 'c') { e.preventDefault(); doCopySelection(); return; }
     if (e.ctrlKey && e.key.toLowerCase() === 'x') { e.preventDefault(); doCutSelection(); return; }
     if (e.ctrlKey && e.key.toLowerCase() === 'v') { e.preventDefault(); doPasteSelection(); return; }

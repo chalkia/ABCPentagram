@@ -242,7 +242,7 @@
 
     let prefix = '';
     while (s.length > 0) {
-      const m = /^(?:"[^"]*"|![^!]*!|\+[^+]*\+|\{[^}]*\}|\(\d+(?::\d+:\d+)?|\(|&)/.exec(s);
+      const m = /^(?:"[^"]*"|![^!]*!|\+[^+]*\+|\{[^}]*\}|\(\d+(?::\d+:\d+)?|\(|&|[.~HLMOPSTuv])/.exec(s);
       if (m) { prefix += m[0]; s = s.slice(m[0].length); }
       else break;
     }
@@ -333,7 +333,12 @@
       unitWhole = (mw !== Infinity && mw < 0.75) ? 0.0625 : 0.125;
     }
 
-    return { title, titleLineIdx, composer, composerLineIdx, meter, meterLineIdx, unitStr, unitWhole, unitLineIdx, tempoBpm, tempoLineIdx, keyLine, keyLineIdx };
+    const rawKeyMain = (keyLine || 'C').replace(/\s+(?:clef|octave|transpose|stafflines|middle|cue|perc)=.*$/i, '').replace(/%.*$/, '').trim();
+    let initialKeyStr = rawKeyMain.replace(/^([A-G][b#]?)maj$/i, '$1').replace(/^([A-G][b#]?)min$/i, '$1m');
+    if (/^none$/i.test(initialKeyStr)) initialKeyStr = '';
+    else if (!initialKeyStr) initialKeyStr = 'C';
+
+    return { title, titleLineIdx, composer, composerLineIdx, meter, meterLineIdx, unitStr, unitWhole, unitLineIdx, tempoBpm, tempoLineIdx, keyLine, keyLineIdx, initialKeyStr };
   }
 
   function analyzeAbc(abcText, ABCJS, opts = {}) {
@@ -402,6 +407,7 @@
               staffIdx: si,
               clef: ct,
               keyStr: kRoot,
+              initialKeyStr: kRoot,
               keyAccMap: kAcc,
               afterMidTuneKeyChange: false,
               meterWhole: mWhole,
@@ -612,6 +618,7 @@
         staffIdx: vs.staffIdx,
         clef: vs.clef,
         keyStr: vs.keyStr,
+        initialKeyStr: vs.initialKeyStr,
         keyAccMap: vs.keyAccMap,
         meterWhole: vs.meterWhole,
         unitWhole: vs.unitWhole,
@@ -907,6 +914,15 @@
     return lastLineEnd;
   }
 
+  function resolveAfterNoteInsertPos(abcText, refNote) {
+    const afterSameLine = abcText.slice(refNote.endChar, Math.min(abcText.length, refNote.endChar + 24)).split('\n')[0];
+    const plainBarM = /^[ \t]*\|(?![|:\]1-9])/.exec(afterSameLine);
+    if (plainBarM) {
+      return { insertPos: refNote.endChar + plainBarM[0].length, crossedPlainBar: true };
+    }
+    return { insertPos: refNote.endChar, crossedPlainBar: false };
+  }
+
   function insertNoteInAbc(abcText, analysis, opts, ABCJS) {
     if (!analysis || !analysis.tune) {
       return { ok: false, abcText, message: 'Δεν βρέθηκε ασφαλές σημείο εισαγωγής (σφάλμα σύνταξης ABC).' };
@@ -945,8 +961,8 @@
       const barCapPh = vMetaPh ? vMetaPh.meterWhole : 1.0;
       const fillsBar = barCapPh !== Infinity && Math.abs(durWhole - barCapPh) < 0.002;
       let repEnd = ph.endChar;
-      const afterSlice = abcText.slice(ph.endChar, ph.endChar + 4);
-      const barM = /^\s*\|/.exec(afterSlice);
+      const afterSlice = abcText.slice(ph.endChar, ph.endChar + 8);
+      const barM = /^[ \t]*\|(?![|:\]1-9])/.exec(afterSlice);
       if (barM && !fillsBar) repEnd += barM[0].length;
       const res = applyEdits(abcText, [{ start: ph.startChar, end: repEnd, text: rebuildNoteSlice(parsed) }]);
       return res.ok ? { ok: true, abcText: res.abcText, insertedAt: ph.startChar } : res;
@@ -990,13 +1006,12 @@
         }
         const isLastVoiceNote = voiceNotes.length > 0 && refNote.idx === voiceNotes[voiceNotes.length - 1].idx;
         if (isLastVoiceNote) {
-          // If last note's bar is closed with |, advance insertPos past | into the next bar
-          const afterBarM = /^\s*\|+/.exec(abcText.slice(refNote.endChar, vMeta.lastEndChar + 4));
-          insertPos = afterBarM ? (refNote.endChar + afterBarM[0].length) : refNote.endChar;
+          const posInfo = resolveAfterNoteInsertPos(abcText, refNote);
+          insertPos = posInfo.insertPos;
           targetBarIdx = refNote.barIdx;
           afterNoteIdx = refNote.idx + 1;
           atEnd = true;
-          if (afterBarM) opts._crossedBar = true;
+          if (posInfo.crossedPlainBar) opts._crossedBar = true;
         } else {
           insertPos = refNote.endChar;
           targetBarIdx = refNote.barIdx;
@@ -1004,7 +1019,15 @@
           atEnd = false;
         }
       }
-    } else if (voiceNotes.length === 0) {
+    } else if (voiceNotes.length > 0) {
+      refNote = voiceNotes[voiceNotes.length - 1];
+      const posInfo = resolveAfterNoteInsertPos(abcText, refNote);
+      insertPos = posInfo.insertPos;
+      targetBarIdx = refNote.barIdx;
+      afterNoteIdx = refNote.idx + 1;
+      atEnd = true;
+      if (posInfo.crossedPlainBar) opts._crossedBar = true;
+    } else {
       insertPos = abcText.length;
       if (insertPos > 0 && abcText[insertPos - 1] !== '\n') {
         abcText += '\n';
@@ -1024,7 +1047,7 @@
     const curWhole = curBarObj ? curBarObj.actualWhole : 0;
     const barCap = (targetBarIdx === 0 && pickupWhole > 0) ? pickupWhole : vMeta.meterWhole;
     const hasClosingBar = curBarObj && Boolean(curBarObj.barEndChar && curBarObj.barEndChar < curBarObj.endChar);
-    let opensNewBar = Boolean(opts._crossedBar || (atEnd && hasClosingBar));
+    let opensNewBar = Boolean(opts._crossedBar);
     let barHasOpenV2 = false;
     if (curBarObj) {
       const barSlice = abcText.slice(curBarObj.startChar, curBarObj.endChar);
@@ -1264,7 +1287,9 @@
     if (!n) return { ok: false, abcText };
 
     if (symbolType === 'bar') {
-      return applyEdits(abcText, [{ start: n.endChar, end: n.endChar, text: ' |' }]);
+      const nextCh = abcText[n.endChar] || '';
+      const barTok = (nextCh === '|' || nextCh === ':' || nextCh === '[') ? ' | ' : ' |';
+      return applyEdits(abcText, [{ start: n.endChar, end: n.endChar, text: barTok }]);
     }
 
     if (symbolType === 'start') {
@@ -1476,7 +1501,7 @@
   }
 
   function updateHeaderInAbc(abcText, field, value) {
-    const lines = String(abcText || '').split('\n');
+    const lines = String(abcText || '').replace(/\r\n/g, '\n').split('\n');
     const findTag = (tag) => lines.findIndex(l => new RegExp(`^\\s*${tag}\\s*:`).test(l));
     const kIdx = findTag('K');
 
@@ -1526,6 +1551,24 @@
       const paramM = /\s+((?:clef|octave|transpose|stafflines|middle|cue|perc)=.*|%.*)$/i.exec(lines[kIdx]);
       const params = paramM ? ' ' + paramM[1].trim() : '';
       lines[kIdx] = `K:${newKeyStr || 'none'}${params}`;
+      // If multi-voice tune has explicit initial [K:<oldKey>] at the start of V:2.. voices, keep them synced
+      const oldInitialKey = analysis && analysis.hdr ? analysis.hdr.initialKeyStr : '';
+      if (oldInitialKey) {
+        const seenV = new Set();
+        for (let li = kIdx + 1; li < lines.length; li++) {
+          const vm = /^\s*V\s*:\s*(\S+)/i.exec(lines[li]);
+          if (vm) {
+            const vid = vm[1].toUpperCase();
+            if (!seenV.has(vid)) {
+              seenV.add(vid);
+              if (seenV.size > 1 && li + 1 < lines.length) {
+                const escOld = oldInitialKey.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                lines[li + 1] = lines[li + 1].replace(new RegExp(`^(\\s*)\\[K\\s*:\\s*${escOld}\\s*\\]`, 'i'), `$1[K:${newKeyStr || 'none'}]`);
+              }
+            }
+          }
+        }
+      }
     } else {
       lines.unshift(`K:${newKeyStr || 'none'}`);
     }
@@ -1698,14 +1741,17 @@
     let refNote = (afterNoteIdx >= 0 && analysis.notes[afterNoteIdx] && analysis.notes[afterNoteIdx].voiceIdx === vIdx)
       ? analysis.notes[afterNoteIdx]
       : (voiceNotes.length > 0 ? voiceNotes[voiceNotes.length - 1] : null);
-    let insertPos = refNote ? refNote.endChar : abcText.length;
     let targetBarIdx = refNote ? refNote.barIdx : 0;
     const keyStr = refNote ? refNote.keyStr : (vMeta.keyStr || analysis.hdr.keyLine || 'C');
     const keyAccMap = refNote ? refNote.keyAccMap : (vMeta.keyAccMap || getKeyAccMap(keyStr, null));
-    const curBarObj = analysis.bars.find(b => b.voiceIdx === vIdx && b.barIdx === targetBarIdx);
-    const hasClosingBar = curBarObj && Boolean(curBarObj.barEndChar && curBarObj.barEndChar < curBarObj.endChar);
     const atEnd = !refNote || (voiceNotes.length > 0 && refNote.idx === voiceNotes[voiceNotes.length - 1].idx);
-    const opensNewBar = Boolean(atEnd && hasClosingBar);
+    let insertPos = refNote ? refNote.endChar : abcText.length;
+    let opensNewBar = false;
+    if (atEnd && refNote) {
+      const posInfo = resolveAfterNoteInsertPos(abcText, refNote);
+      insertPos = posInfo.insertPos;
+      opensNewBar = posInfo.crossedPlainBar;
+    }
 
     const runningAcc = opensNewBar ? {} : computeBarActiveAccBeforeNote(analysis, refNote ? refNote.idx : -1, vIdx, targetBarIdx);
     if (!opensNewBar && refNote && !refNote.isRest) {
@@ -1932,6 +1978,527 @@
     return res.ok ? { ok: true, abcText: res.abcText } : res;
   }
 
+  function validateJoinNotesSelection(abcText, analysis, noteIndices) {
+    if (!analysis || !Array.isArray(noteIndices)) {
+      return { ok: false, reason: 'Επίλεξε 2 ή περισσότερες συνεχόμενες νότες' };
+    }
+    const sorted = [...new Set(noteIndices)].filter(i => i >= 0 && i < analysis.notes.length).sort((a, b) => a - b);
+    if (sorted.length < 2) {
+      return { ok: false, reason: 'Επίλεξε 2 ή περισσότερες συνεχόμενες νότες' };
+    }
+    const notes = sorted.map(i => analysis.notes[i]);
+    const vIdx = notes[0].voiceIdx;
+    if (notes.some(n => n.voiceIdx !== vIdx)) {
+      return { ok: false, reason: 'Οι νότες πρέπει να είναι στο ίδιο χέρι' };
+    }
+    const vNotes = analysis.notes.filter(n => n.voiceIdx === vIdx);
+    const startVPos = vNotes.findIndex(n => n.idx === sorted[0]);
+    if (startVPos < 0 || startVPos + sorted.length > vNotes.length) {
+      return { ok: false, reason: 'Οι νότες πρέπει να είναι συνεχόμενες' };
+    }
+    for (let k = 0; k < sorted.length; k++) {
+      if (vNotes[startVPos + k].idx !== sorted[k]) {
+        return { ok: false, reason: 'Οι νότες πρέπει να είναι συνεχόμενες' };
+      }
+    }
+    if (notes.some(n => n.isRest || !n.pitches || n.pitches.length === 0)) {
+      return { ok: false, reason: 'Δεν γίνεται ένωση όταν υπάρχει παύση' };
+    }
+    const first = notes[0];
+    const last = notes[notes.length - 1];
+    if (notes.some(n => n.barIdx !== first.barIdx || n.keyStr !== first.keyStr || n.clef !== first.clef || n.unitWhole !== first.unitWhole)) {
+      return { ok: false, reason: 'Δεν γίνεται ένωση πάνω από διαστολή ή αλλαγή μέτρου/τόνου' };
+    }
+    for (let k = 0; k < notes.length - 1; k++) {
+      const between = abcText.slice(notes[k].endChar, notes[k + 1].startChar);
+      if (/[|:]|\[[MKLV]\s*:/.test(between)) {
+        return { ok: false, reason: 'Δεν γίνεται ένωση πάνω από διαστολή ή αλλαγή μέτρου/τόνου' };
+      }
+    }
+    if (notes.some(n => n.inTuplet)) {
+      return { ok: false, reason: 'Δεν γίνεται ένωση σε τρίηχο' };
+    }
+    if (notes.some(n => n.hasBrokenRhythm || /[<>]/.test(n.rawSlice))) {
+      return { ok: false, reason: 'Δεν γίνεται ένωση σε ρυθμό > ή <' };
+    }
+    if (notes.some(n => /-\s*$/.test(n.rawSlice) || n.pitches.some(p => p.startTie || p.endTie))) {
+      return { ok: false, reason: 'Δεν γίνεται ένωση σε δεμένη νότα (σύζευξη)' };
+    }
+    if (notes.some(n => /\{/.test(n.rawSlice))) {
+      return { ok: false, reason: 'Δεν γίνεται ένωση σε αποτζιατούρα' };
+    }
+    const byMidi = new Map();
+    notes.forEach(n => {
+      n.pitches.forEach(p => {
+        if (!byMidi.has(p.midi)) byMidi.set(p.midi, p);
+      });
+    });
+    const uniquePitches = [...byMidi.values()].sort((a, b) => a.midi - b.midi);
+    if (uniquePitches.length < 2) {
+      return { ok: false, reason: 'Χρειάζονται τουλάχιστον 2 διαφορετικά ύψη' };
+    }
+    if (uniquePitches.length > 6) {
+      return { ok: false, reason: 'Έως 6 διαφορετικά ύψη ανά συγχορδία' };
+    }
+    return { ok: true, notes, uniquePitches };
+  }
+
+  function parsePrefixTokens(prefixStr) {
+    const out = { chordSymbol: '', textAnnots: [], decorations: [], openSlurs: 0, other: [] };
+    let s = String(prefixStr || '');
+    while (s.length > 0) {
+      const qm = /^"([^"]*)"/.exec(s);
+      if (qm) {
+        const inner = qm[1];
+        if (/^[\^_<>@]/.test(inner)) out.textAnnots.push(qm[0]);
+        else if (!out.chordSymbol) out.chordSymbol = qm[0];
+        s = s.slice(qm[0].length);
+        continue;
+      }
+      const dm = /^(?:![^!]*!|\+[^+]*\+|[.~HLMOPSTuv])/.exec(s);
+      if (dm) {
+        out.decorations.push(dm[0]);
+        s = s.slice(dm[0].length);
+        continue;
+      }
+      const tm = /^\(\d+(?::\d+:\d+)?/.exec(s);
+      if (tm) {
+        out.other.push(tm[0]);
+        s = s.slice(tm[0].length);
+        continue;
+      }
+      if (s[0] === '(') {
+        out.openSlurs++;
+        s = s.slice(1);
+        continue;
+      }
+      out.other.push(s[0]);
+      s = s.slice(1);
+    }
+    return out;
+  }
+
+  function joinNotesToChordInAbc(abcText, analysis, noteIndices, ABCJS) {
+    const val = validateJoinNotesSelection(abcText, analysis, noteIndices);
+    if (!val.ok) return { ok: false, abcText, message: val.reason };
+    const { notes, uniquePitches } = val;
+    const first = notes[0];
+    const last = notes[notes.length - 1];
+    const parsedList = notes.map(n => parseNoteSlice(n.rawSlice));
+    const parsed0 = parsedList[0];
+
+    const firstChord = (notes.find(n => n.chord) || {}).chord || '';
+    const annots = [];
+    const decors = [];
+    const others = [];
+    let totalOpenSlurs = 0;
+    let totalCloseSlurs = 0;
+    const otherSuffixParts = [];
+
+    parsedList.forEach(p => {
+      const pt = parsePrefixTokens(p.prefix);
+      pt.textAnnots.forEach(a => { if (!annots.includes(a)) annots.push(a); });
+      pt.decorations.forEach(d => { if (!decors.includes(d)) decors.push(d); });
+      pt.other.forEach(o => { if (!others.includes(o)) others.push(o); });
+      totalOpenSlurs += pt.openSlurs;
+
+      const suf = String(p.suffix || '');
+      for (let i = 0; i < suf.length; i++) {
+        if (suf[i] === ')') totalCloseSlurs++;
+        else if (!/\s/.test(suf[i])) otherSuffixParts.push(suf[i]);
+      }
+    });
+
+    const matchedSlurs = Math.min(totalOpenSlurs, totalCloseSlurs);
+    const keepOpenSlurs = totalOpenSlurs - matchedSlurs;
+    const keepCloseSlurs = totalCloseSlurs - matchedSlurs;
+
+    const finalPrefix =
+      '('.repeat(keepOpenSlurs) +
+      (firstChord ? `"${firstChord}"` : '') +
+      annots.join('') +
+      decors.join('') +
+      others.join('');
+    const trailSpace = (parsedList[parsedList.length - 1].suffix.match(/\s*$/) || [''])[0];
+    const finalSuffix = ')'.repeat(keepCloseSlurs) + otherSuffixParts.join('') + trailSpace;
+
+    const barActive = computeBarActiveAccBeforeNote(analysis, first.idx);
+    const chordTokens = uniquePitches.map(p => {
+      const oct = Math.floor(p.diatonic / 7);
+      const li = ((p.diatonic % 7) + 7) % 7;
+      const letter = LETTERS[li];
+      const nat = (oct + 1) * 12 + LETTER_SEMIS[li];
+      const desiredDiff = p.midi - nat;
+      const accKey = `${letter}_${oct}`;
+      const curDiff = (barActive[accKey] !== undefined) ? barActive[accKey] : (first.keyAccMap[letter] || 0);
+      const prefix = desiredDiff !== curDiff ? accDiffToPrefix(desiredDiff) : '';
+      barActive[accKey] = desiredDiff;
+      return prefix + diatonicToAbcBase(p.diatonic);
+    });
+
+    const chordSlice = `${finalPrefix}[${chordTokens.join('')}]${parsed0.len || ''}${finalSuffix}`;
+    const edits = [{ start: first.startChar, end: last.endChar, text: chordSlice }];
+
+    // Preserve sounding pitch of all later notes in the same bar
+    for (let i = 0; i < analysis.notes.length; i++) {
+      const bn = analysis.notes[i];
+      if (bn.voiceIdx !== first.voiceIdx || bn.barIdx !== first.barIdx || bn.idx <= last.idx) continue;
+      if (bn.isRest || !bn.pitches || !bn.pitches.length) continue;
+      const parsed = parseNoteSlice(bn.rawSlice);
+      const tokens = bn.isChord ? splitChordCore(parsed.core) : [parsed.core];
+      let changed = false;
+      const newToks = bn.pitches.map((p, pi) => {
+        if (p.endTie && !p.accidental) return tokens[pi] || '';
+        const oct = Math.floor(p.diatonic / 7);
+        const li = ((p.diatonic % 7) + 7) % 7;
+        const letter = LETTERS[li];
+        const nat = (oct + 1) * 12 + LETTER_SEMIS[li];
+        const desiredDiff = p.midi - nat;
+        const accKey = `${letter}_${oct}`;
+        const curDiff = (barActive[accKey] !== undefined) ? barActive[accKey] : (bn.keyAccMap[letter] || 0);
+        const prefix = desiredDiff !== curDiff ? accDiffToPrefix(desiredDiff) : '';
+        barActive[accKey] = desiredDiff;
+        const desired = prefix + diatonicToAbcBase(p.diatonic);
+        if (tokens[pi] !== desired) changed = true;
+        return desired;
+      });
+      if (changed) {
+        parsed.core = bn.isChord ? `[${newToks.join('')}]` : newToks[0];
+        edits.push({ start: bn.startChar, end: bn.endChar, text: rebuildNoteSlice(parsed) });
+      }
+    }
+
+    const res = applyEdits(abcText, edits);
+    if (!res.ok) return res;
+    let out = res.abcText;
+
+    // Keep first syllable on the chord; delete k-1 subsequent syllables so later lyrics stay aligned
+    let firstSylIdx = 0;
+    for (let i = 0; i < first.idx; i++) {
+      const pn = analysis.notes[i];
+      if (pn && pn.voiceIdx === first.voiceIdx && pn.line === first.line && !pn.isRest) firstSylIdx++;
+    }
+    for (let d = 0; d < notes.length - 1; d++) {
+      out = updateLyricsForLine(out, first.line, firstSylIdx + 1, 'delete');
+    }
+
+    return { ok: true, abcText: out, chordStartChar: first.startChar };
+  }
+
+  function validateSplitChordNote(note) {
+    if (!note || note.isRest || !note.isChord || !note.pitches || note.pitches.length < 2) {
+      return { ok: false, reason: 'Επίλεξε ένα ακόρντο για χωρισμό' };
+    }
+    if (note.inTuplet) return { ok: false, reason: 'Δεν γίνεται χωρισμός σε τρίηχο' };
+    if (note.hasBrokenRhythm || /[<>]/.test(note.rawSlice)) return { ok: false, reason: 'Δεν γίνεται χωρισμός σε ρυθμό > ή <' };
+    if (/-\s*$/.test(note.rawSlice) || note.pitches.some(p => p.startTie || p.endTie)) {
+      return { ok: false, reason: 'Δεν γίνεται χωρισμός σε δεμένο ακόρντο (σύζευξη)' };
+    }
+    if (/\{/.test(note.rawSlice)) return { ok: false, reason: 'Δεν γίνεται χωρισμός σε αποτζιατούρα' };
+    return { ok: true };
+  }
+
+  function splitChordToNotesInAbc(abcText, analysis, noteIdx, ABCJS) {
+    const n = analysis && analysis.notes ? analysis.notes[noteIdx] : null;
+    const val = validateSplitChordNote(n);
+    if (!val.ok) return { ok: false, abcText, message: val.reason };
+
+    const byMidi = new Map();
+    n.pitches.forEach(p => { if (!byMidi.has(p.midi)) byMidi.set(p.midi, p); });
+    const sortedPitches = [...byMidi.values()].sort((a, b) => a.midi - b.midi);
+    const parsed = parseNoteSlice(n.rawSlice);
+    const barActive = computeBarActiveAccBeforeNote(analysis, noteIdx);
+
+    const noteSlices = sortedPitches.map((p, i) => {
+      const oct = Math.floor(p.diatonic / 7);
+      const li = ((p.diatonic % 7) + 7) % 7;
+      const letter = LETTERS[li];
+      const nat = (oct + 1) * 12 + LETTER_SEMIS[li];
+      const desiredDiff = p.midi - nat;
+      const accKey = `${letter}_${oct}`;
+      const curDiff = (barActive[accKey] !== undefined) ? barActive[accKey] : (n.keyAccMap[letter] || 0);
+      const prefix = desiredDiff !== curDiff ? accDiffToPrefix(desiredDiff) : '';
+      barActive[accKey] = desiredDiff;
+      const pref = i === 0 ? (parsed.prefix || '') : '';
+      const suf = i === sortedPitches.length - 1 ? (parsed.suffix || '') : '';
+      return `${pref}${prefix}${diatonicToAbcBase(p.diatonic)}${parsed.len || ''}${suf}`;
+    });
+
+    const edits = [{ start: n.startChar, end: n.endChar, text: noteSlices.join(' ') }];
+
+    // Preserve sounding pitch of all later notes in the same bar
+    for (let i = 0; i < analysis.notes.length; i++) {
+      const bn = analysis.notes[i];
+      if (bn.voiceIdx !== n.voiceIdx || bn.barIdx !== n.barIdx || bn.idx <= noteIdx) continue;
+      if (bn.isRest || !bn.pitches || !bn.pitches.length) continue;
+      const pBn = parseNoteSlice(bn.rawSlice);
+      const tokens = bn.isChord ? splitChordCore(pBn.core) : [pBn.core];
+      let changed = false;
+      const newToks = bn.pitches.map((p, pi) => {
+        if (p.endTie && !p.accidental) return tokens[pi] || '';
+        const oct = Math.floor(p.diatonic / 7);
+        const li = ((p.diatonic % 7) + 7) % 7;
+        const letter = LETTERS[li];
+        const nat = (oct + 1) * 12 + LETTER_SEMIS[li];
+        const desiredDiff = p.midi - nat;
+        const accKey = `${letter}_${oct}`;
+        const curDiff = (barActive[accKey] !== undefined) ? barActive[accKey] : (bn.keyAccMap[letter] || 0);
+        const prefix = desiredDiff !== curDiff ? accDiffToPrefix(desiredDiff) : '';
+        barActive[accKey] = desiredDiff;
+        const desired = prefix + diatonicToAbcBase(p.diatonic);
+        if (tokens[pi] !== desired) changed = true;
+        return desired;
+      });
+      if (changed) {
+        pBn.core = bn.isChord ? `[${newToks.join('')}]` : newToks[0];
+        edits.push({ start: bn.startChar, end: bn.endChar, text: rebuildNoteSlice(pBn) });
+      }
+    }
+
+    const res = applyEdits(abcText, edits);
+    if (!res.ok) return res;
+    let out = res.abcText;
+
+    let firstSylIdx = 0;
+    for (let i = 0; i < n.idx; i++) {
+      const pn = analysis.notes[i];
+      if (pn && pn.voiceIdx === n.voiceIdx && pn.line === n.line && !pn.isRest) firstSylIdx++;
+    }
+    for (let d = 0; d < sortedPitches.length - 1; d++) {
+      out = updateLyricsForLine(out, n.line, firstSylIdx + 1, 'insert');
+    }
+
+    return { ok: true, abcText: out, splitCount: sortedPitches.length };
+  }
+
+  function transposeVoiceClefInAbc(abcText, oldClef, newClef, mode, targetVoiceIdx = 0) {
+    const soundOct = (c) => (c === 'treble-8' || c === 'bass-8') ? -1 : 0;
+    const staffBase = (c) => (c === 'bass' || c === 'bass-8') ? -12 : 0;
+    const delta = mode === 'positions'
+      ? (staffBase(newClef) - staffBase(oldClef))
+      : ((soundOct(oldClef) - soundOct(newClef)) * 7);
+    if (!delta) return abcText;
+
+    const lines = String(abcText || '').split('\n');
+    let inBody = false;
+    let curVoiceIdx = 0;
+
+    const shiftMusicSegment = (seg) => {
+      let out = '';
+      let i = 0;
+      while (i < seg.length) {
+        const ch = seg[i];
+        if (ch === '%') {
+          out += seg.slice(i);
+          break;
+        }
+        if (ch === '"' || ch === '!' || ch === '+') {
+          const close = seg.indexOf(ch, i + 1);
+          if (close > i) {
+            out += seg.slice(i, close + 1);
+            i = close + 1;
+            continue;
+          }
+        }
+        if (ch === '[') {
+          const inlineM = /^\[[A-Za-z]\s*:[^\]]*\]/.exec(seg.slice(i));
+          if (inlineM) {
+            out += inlineM[0];
+            i += inlineM[0].length;
+            continue;
+          }
+        }
+        const nm = /^([\^_=]*)([A-Ga-g][,']*)/.exec(seg.slice(i));
+        if (nm) {
+          const d = abcNameToDiatonic(nm[2]) + delta;
+          out += nm[1] + diatonicToAbcBase(d);
+          i += nm[0].length;
+          continue;
+        }
+        out += ch;
+        i++;
+      }
+      return out;
+    };
+
+    return lines.map(ln => {
+      const t = ln.trim();
+      if (!inBody) {
+        if (/^\s*K\s*:/.test(ln)) inBody = true;
+        return ln;
+      }
+      if (!t || t.startsWith('%')) return ln;
+      const vh = /^\s*V\s*:\s*(\S+)/i.exec(ln);
+      if (vh) {
+        const vid = vh[1].toUpperCase();
+        curVoiceIdx = (vid === '1' || vid === 'R') ? 0 : (vid === '2' || vid === 'L') ? 1 : 99;
+        return ln;
+      }
+      if (/^\s*[A-Za-z]\s*:/.test(ln)) return ln;
+      const iv = /^(\s*\[V\s*:\s*([^\]]+)\]\s*)(.*)$/i.exec(ln);
+      if (iv) {
+        const vid = iv[2].trim().toUpperCase();
+        curVoiceIdx = (vid === '1' || vid === 'R') ? 0 : (vid === '2' || vid === 'L') ? 1 : 99;
+        if (curVoiceIdx !== targetVoiceIdx) return ln;
+        return iv[1] + shiftMusicSegment(iv[3]);
+      }
+      if (curVoiceIdx !== targetVoiceIdx) return ln;
+      return shiftMusicSegment(ln);
+    }).join('\n');
+  }
+
+  function buildMatchingRestVoice(abcText, analysis, voiceIdx = 0) {
+    const norm = String(abcText || '').replace(/\r\n/g, '\n');
+    const lines = norm.split('\n');
+    const vNotes = (analysis && Array.isArray(analysis.notes)) ? analysis.notes.filter(n => n.voiceIdx === voiceIdx) : [];
+    const vMeta = (analysis && analysis.voicesMeta && analysis.voicesMeta[voiceIdx]) || {};
+    const mWhole = vMeta.meterWhole || (analysis && analysis.hdr ? getMeterWhole(analysis.hdr.meter) : 1.0);
+    const uWhole = vMeta.unitWhole || (analysis && analysis.hdr ? analysis.hdr.unitWhole : 0.125);
+    const defaultRest = `z${wholeToAbcLen(mWhole === Infinity ? 1.0 : mWhole, uWhole) || '4'}`;
+    if (vNotes.length === 0) return defaultRest;
+
+    const wholeToRests = (w, unit) => {
+      if (w <= 0.0005) return '';
+      const exact = wholeToAbcLen(w, unit);
+      if (exact !== null) return `z${exact}`;
+      const pieces = [];
+      let rem = w;
+      const cands = [2, 1.5, 1, 0.75, 0.5, 0.375, 0.25, 0.1875, 0.125, 0.09375, 0.0625, 0.03125];
+      let guard = 0;
+      while (rem > 0.001 && guard++ < 12) {
+        const fit = cands.find(c => c <= rem + 0.001 && wholeToAbcLen(c, unit) !== null);
+        if (!fit) break;
+        pieces.push(`z${wholeToAbcLen(fit, unit)}`);
+        rem -= fit;
+      }
+      return pieces.join(' ');
+    };
+
+    const tokRe = /\[[KML]\s*:[^\]]*\]|:\|[1-9]|:\|\|?:?|::|\|\||\|\]|\[\||\|:|:\||\|[1-9]|\[[1-9]|\|/g;
+    const findLineTokens = (ln) => {
+      const toks = [];
+      let i = 0;
+      while (i < ln.length) {
+        const ch = ln[i];
+        if (ch === '%') break;
+        if (ch === '"') {
+          const close = ln.indexOf('"', i + 1);
+          i = close > i ? close + 1 : i + 1;
+          continue;
+        }
+        if (ch === '[') {
+          const inl = /^\[([A-Za-z])\s*:([^\]]*)\]/.exec(ln.slice(i));
+          if (inl) {
+            const tag = inl[1].toUpperCase();
+            if (tag === 'K' || tag === 'M' || tag === 'L') {
+              const cleaned = tag === 'K' ? `[K:${inl[2].replace(/\s+clef=\S+/gi, '').trim()}]` : inl[0];
+              toks.push({ index: i, len: inl[0].length, text: cleaned, fieldTag: tag, fieldVal: inl[2].trim() });
+            }
+            i += inl[0].length;
+            continue;
+          }
+        }
+        tokRe.lastIndex = i;
+        const m = tokRe.exec(ln);
+        if (m && m.index === i) {
+          toks.push({ index: i, len: m[0].length, text: m[0], fieldTag: null });
+          i += m[0].length;
+          continue;
+        }
+        i++;
+      }
+      return toks;
+    };
+
+    const kIdx = lines.findIndex(l => /^\s*K\s*:/.test(l));
+    let pos = 0;
+    for (let li = 0; li <= kIdx; li++) pos += lines[li].length + 1;
+
+    const bodySliceText = lines.slice(kIdx + 1).join('\n');
+    const hasMidKey = /\[K\s*:|^\s*K\s*:/im.test(bodySliceText);
+    const hasMidMeter = /\[M\s*:|^\s*M\s*:/im.test(bodySliceText);
+    const hasMidUnit = /\[L\s*:|^\s*L\s*:/im.test(bodySliceText);
+    const initialKey = (analysis && analysis.hdr && analysis.hdr.initialKeyStr !== undefined)
+      ? (analysis.hdr.initialKeyStr || 'none')
+      : 'C';
+    let initPrefix = '';
+    if (hasMidKey) initPrefix += `[K:${initialKey}]`;
+    if (hasMidMeter && analysis && analysis.hdr && analysis.hdr.meter) initPrefix += `[M:${analysis.hdr.meter}]`;
+    if (hasMidUnit && analysis && analysis.hdr && analysis.hdr.unitStr) initPrefix += `[L:${analysis.hdr.unitStr}]`;
+
+    const outLines = [];
+    let curUnit = uWhole;
+    let appliedInitPrefix = false;
+    for (let li = kIdx + 1; li < lines.length; li++) {
+      const ln = lines[li];
+      const lineStart = pos;
+      pos += ln.length + 1;
+      const t = ln.trim();
+      if (!t || t.startsWith('%')) continue;
+      if (/^\s*(?:w|P|T|C|V|Q)\s*:/i.test(ln)) continue;
+      if (/^\s*L\s*:\s*1\s*\/\s*(\d+)/i.test(ln)) {
+        const lm = /^\s*L\s*:\s*1\s*\/\s*(\d+)/i.exec(ln);
+        if (lm) curUnit = 1 / parseInt(lm[1], 10);
+        outLines.push(t);
+        continue;
+      }
+      if (/^\s*(?:M|K)\s*:/i.test(ln)) {
+        outLines.push(t.replace(/\s+clef=\S+/gi, '').trim());
+        continue;
+      }
+
+      const hasCont = /\\\s*(?:%.*)?$/.test(ln);
+      const toks = findLineTokens(ln);
+      let segStartOff = 0;
+      let built = '';
+      for (const tok of toks) {
+        const absStart = lineStart + segStartOff;
+        const absEnd = lineStart + tok.index;
+        let segWhole = 0;
+        for (const n of vNotes) {
+          if (n.startChar >= absStart && n.startChar < absEnd) {
+            segWhole += (typeof n.actualWhole === 'number' ? n.actualWhole : (n.durationWhole || 0));
+          }
+        }
+        if (segWhole > 0.0005) {
+          const r = wholeToRests(segWhole, curUnit);
+          if (r) built += (built && !/[|\]\s]$/.test(built) ? ' ' : '') + r;
+        }
+        if (tok.fieldTag === 'L') {
+          const lm = /^1\s*\/\s*(\d+)/.exec(tok.fieldVal || '');
+          if (lm) curUnit = 1 / parseInt(lm[1], 10);
+        }
+        built += tok.text;
+        segStartOff = tok.index + tok.len;
+      }
+      if (segStartOff < ln.length) {
+        const absStart = lineStart + segStartOff;
+        const absEnd = lineStart + ln.length;
+        let segWhole = 0;
+        for (const n of vNotes) {
+          if (n.startChar >= absStart && n.startChar < absEnd) {
+            segWhole += (typeof n.actualWhole === 'number' ? n.actualWhole : (n.durationWhole || 0));
+          }
+        }
+        if (segWhole > 0.0005) {
+          const r = wholeToRests(segWhole, curUnit);
+          if (r) built += (built && !/[|\]\s]$/.test(built) ? ' ' : '') + r;
+        }
+      }
+      let outLn = built.trim();
+      if (outLn) {
+        if (!appliedInitPrefix && initPrefix) {
+          if (!/^\[K\s*:/i.test(outLn)) outLn = `${initPrefix}${outLn}`;
+          appliedInitPrefix = true;
+        }
+        if (hasCont && !outLn.endsWith('\\')) outLn += ' \\';
+        outLines.push(outLn);
+      }
+    }
+
+    return outLines.length > 0 ? outLines.join('\n') : defaultRest;
+  }
+
   return {
     LETTERS,
     LETTER_SEMIS,
@@ -1959,10 +2526,16 @@
     copyNotesRangeInAbc,
     deleteNotesRangeInAbc,
     pasteNotesInAbc,
+    validateJoinNotesSelection,
+    joinNotesToChordInAbc,
+    validateSplitChordNote,
+    splitChordToNotesInAbc,
     setChordSymbolInAbc,
     insertBarSymbolInAbc,
     rebarFromBar,
     convertGrandToSingleStaff,
+    transposeVoiceClefInAbc,
+    buildMatchingRestVoice,
     updateHeaderInAbc,
     changeKeyPreservingSoundInAbc
   };

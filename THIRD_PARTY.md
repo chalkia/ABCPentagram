@@ -28,3 +28,13 @@
 ## 5. Font Awesome Free Icons (`icons/fa-sprite.svg`)
 - **Άδεια:** Creative Commons Attribution 4.0 International (CC BY 4.0 — https://creativecommons.org/licenses/by/4.0/)
 - **Πηγή:** https://fontawesome.com/
+
+## 6. xml2abc.js (`libs/xml2abc.js`, έκδοση 68 / npm 1.68.3)
+- **Άδεια:** GNU Lesser General Public License v3.0 (LGPL-3.0 — χωρίς αλλαγές, πλήρες κείμενο στο [`libs/xml2abc-LICENSE.txt`](libs/xml2abc-LICENSE.txt))
+- **Πνευματικά δικαιώματα:** Willem Vree
+- **Πηγή:** https://www.npmjs.com/package/xml2abc
+
+## 7. jQuery (`libs/jquery.slim.min.js`, v3.7.1 slim)
+- **Άδεια:** MIT License
+- **Πνευματικά δικαιώματα:** OpenJS Foundation and other contributors
+- **Πηγή:** https://jquery.com/

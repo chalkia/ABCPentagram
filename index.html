@@ -47,6 +47,8 @@
     <symbol id="fa-check-double" viewBox="0 0 384 512"><path fill="currentColor" d="M249.9 66.8c10.4-14.3 7.2-34.3-7.1-44.7s-34.3-7.2-44.7 7.1l-106 145.7-37.5-37.5c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3l64 64c6.6 6.6 15.8 10 25.1 9.3s17.9-5.5 23.4-13.1l128-176zm128 136c10.4-14.3 7.2-34.3-7.1-44.7s-34.3-7.2-44.7 7.1l-170 233.7-69.5-69.5c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3l96 96c6.6 6.6 15.8 10 25.1 9.3s17.9-5.5 23.4-13.1l192-264z"/></symbol>
     <symbol id="fa-magnifying-glass-plus" viewBox="0 0 512 512"><path fill="currentColor" d="M416 208c0 45.9-14.9 88.3-40 122.7L502.6 457.4c12.5 12.5 12.5 32.8 0 45.3s-32.8 12.5-45.3 0L330.7 376C296.3 401.1 253.9 416 208 416 93.1 416 0 322.9 0 208S93.1 0 208 0 416 93.1 416 208zM208 112c-13.3 0-24 10.7-24 24l0 48-48 0c-13.3 0-24 10.7-24 24s10.7 24 24 24l48 0 0 48c0 13.3 10.7 24 24 24s24-10.7 24-24l0-48 48 0c13.3 0 24-10.7 24-24s-10.7-24-24-24l-48 0 0-48c0-13.3-10.7-24-24-24z"/></symbol>
     <symbol id="fa-magnifying-glass-minus" viewBox="0 0 512 512"><path fill="currentColor" d="M416 208c0 45.9-14.9 88.3-40 122.7L502.6 457.4c12.5 12.5 12.5 32.8 0 45.3s-32.8 12.5-45.3 0L330.7 376C296.3 401.1 253.9 416 208 416 93.1 416 0 322.9 0 208S93.1 0 208 0 416 93.1 416 208zM136 184c-13.3 0-24 10.7-24 24s10.7 24 24 24l144 0c13.3 0 24-10.7 24-24s-10.7-24-24-24l-144 0z"/></symbol>
+    <symbol id="ic-chord-join" viewBox="0 0 22 23"><g fill="currentColor"><ellipse cx="9" cy="19.2" rx="4.4" ry="2.5" transform="rotate(-20 9 19.2)"/><ellipse cx="9" cy="13" rx="4.4" ry="2.5" transform="rotate(-20 9 13)"/><ellipse cx="9" cy="6.8" rx="4.4" ry="2.5" transform="rotate(-20 9 6.8)"/><rect x="11.6" y="0.5" width="1.7" height="17.8"/></g></symbol>
+    <symbol id="ic-chord-split" viewBox="0 0 22 23"><mask id="ic-chord-cut" maskUnits="userSpaceOnUse" x="0" y="0" width="22" height="23"><rect width="22" height="23" fill="#fff"/><path d="M2 21 L20 3" stroke="#000" stroke-width="5.4"/></mask><g fill="currentColor" mask="url(#ic-chord-cut)"><ellipse cx="9" cy="19.2" rx="4.4" ry="2.5" transform="rotate(-20 9 19.2)"/><ellipse cx="9" cy="13" rx="4.4" ry="2.5" transform="rotate(-20 9 13)"/><ellipse cx="9" cy="6.8" rx="4.4" ry="2.5" transform="rotate(-20 9 6.8)"/><rect x="11.6" y="0.5" width="1.7" height="17.8"/></g><path d="M2 21 L20 3" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" fill="none"/></symbol>
   </svg>
   <header class="topbar">
     <div class="menubar">
@@ -60,7 +62,7 @@
         <button id="btn-menu-file" class="menu-btn" type="button" data-menu="menu-file">Αρχείο ▾</button>
         <div id="menu-file" class="menu-popover menu-drop">
           <button id="btn-new-empty" class="menu-item" type="button"><span class="mi-main"><svg class="fa-ico" aria-hidden="true"><use href="#fa-file"></use></svg><span>Νέο κενό</span></span></button>
-          <button id="btn-open" class="menu-item" type="button"><span class="mi-main"><svg class="fa-ico" aria-hidden="true"><use href="#fa-folder-open"></use></svg><span>Άνοιγμα (.abc / κείμενο)…</span></span></button>
+          <button id="btn-open" class="menu-item" type="button"><span class="mi-main"><svg class="fa-ico" aria-hidden="true"><use href="#fa-folder-open"></use></svg><span>Άνοιγμα (.abc / .mxl)…</span></span></button>
           <div class="menu-sep"></div>
           <div class="menu-subhead"><svg class="fa-ico" aria-hidden="true"><use href="#fa-book-open"></use></svg><span>Παραδείγματα</span></div>
           <button id="btn-ex-1" class="menu-item menu-indent" type="button"><span class="mi-main"><span>Υπόδειγμα 1 — Μία φωνή</span></span></button>
@@ -82,6 +84,7 @@
           <button id="btn-copy-menu" class="menu-item" type="button"><span class="mi-main"><svg class="fa-ico" aria-hidden="true"><use href="#fa-copy"></use></svg><span>Αντιγραφή</span></span><span class="kbd">Ctrl+C</span></button>
           <button id="btn-paste-menu" class="menu-item" type="button"><span class="mi-main"><svg class="fa-ico" aria-hidden="true"><use href="#fa-paste"></use></svg><span>Επικόλληση</span></span><span class="kbd">Ctrl+V</span></button>
           <button id="btn-select-all-menu" class="menu-item" type="button"><span class="mi-main"><svg class="fa-ico" aria-hidden="true"><use href="#fa-check-double"></use></svg><span>Επιλογή όλων</span></span><span class="kbd">Ctrl+A</span></button>
+          <button id="btn-chord-join-menu" class="menu-item" type="button"><span class="mi-main"><svg class="fa-ico chord-join-ico" aria-hidden="true"><use href="#ic-chord-join"></use></svg><span>Ένωση νοτών</span></span><span class="kbd">Ctrl+G</span></button>
           <div class="menu-sep"></div>
           <button id="btn-rebar-menu" class="menu-item" type="button"><span class="mi-main"><svg class="fa-ico" aria-hidden="true"><use href="#fa-ruler-horizontal"></use></svg><span>Χωρισμός σε μέτρα</span></span></button>
           <button id="btn-toggle-abc-menu" class="menu-item" type="button"><span class="mi-main"><svg class="fa-ico" aria-hidden="true"><use href="#fa-code"></use></svg><span>Κώδικας ABC (Πιάνο ↔ ABC)</span></span></button>
@@ -107,6 +110,13 @@
               <option value="violin">Βιολί / Λύρα</option>
               <option value="accordion">Ακορντεόν</option>
             </select>
+          </div>
+          <div class="menu-row">
+            <span>Στην αλλαγή κλειδιού</span>
+            <div class="seg-switch" id="settings-clef-change-seg">
+              <button type="button" data-clef-mode="notes" class="is-active" title="Ίδιες νότες: η μελωδία ακούγεται ίδια, αλλάζει η θέση στο πεντάγραμμο.">Ίδιες νότες</button>
+              <button type="button" data-clef-mode="positions" title="Ίδιες θέσεις: τα σημάδια μένουν στις ίδιες γραμμές, αλλάζουν οι νότες.">Ίδιες θέσεις</button>
+            </div>
           </div>
           <div class="menu-sep"></div>
           <div class="menu-row">
@@ -173,6 +183,13 @@
             </select>
           </div>
           <div class="menu-row">
+            <span>Στην αλλαγή κλειδιού</span>
+            <div class="seg-switch" id="mob-clef-change-seg">
+              <button type="button" data-clef-mode="notes" class="is-active" title="Ίδιες νότες: η μελωδία ακούγεται ίδια, αλλάζει η θέση στο πεντάγραμμο.">Ίδιες νότες</button>
+              <button type="button" data-clef-mode="positions" title="Ίδιες θέσεις: τα σημάδια μένουν στις ίδιες γραμμές, αλλάζουν οι νότες.">Ίδιες θέσεις</button>
+            </div>
+          </div>
+          <div class="menu-row">
             <span>Μεγέθυνση</span>
             <div class="zoom-chip">
               <button id="btn-zoom-out-mob" class="zoom-btn" type="button" title="Σμίκρυνση παρτιτούρας" aria-label="Σμίκρυνση παρτιτούρας"><svg class="fa-ico" aria-hidden="true"><use href="#fa-magnifying-glass-minus"></use></svg></button>
@@ -216,6 +233,16 @@
         <button id="btn-key-ok" class="btn" type="button">Εντάξει</button>
         <button id="btn-key-undo" class="btn btn-primary" type="button">Αναίρεση</button>
       </div>
+    </div>
+
+    <div id="clef-info-banner" class="info-banner" role="status">
+      <span id="clef-info-text"></span>
+      <button id="btn-clef-switch-mode" class="btn btn-primary" type="button" aria-label="Εναλλαγή τρόπου κλειδιού"></button>
+    </div>
+
+    <div id="mxl-info-banner" class="info-banner" role="status">
+      <span id="mxl-info-text"></span>
+      <button id="btn-mxl-dismiss" class="btn" type="button" aria-label="Κλείσιμο">✕</button>
     </div>
 
     <div class="score-col">
@@ -365,6 +392,7 @@
           <button id="btn-acc-sharp" class="btn btn-sm" type="button" title="Δίεση (♯)" aria-label="Δίεση">♯</button>
           <button id="btn-acc-flat" class="btn btn-sm" type="button" title="Ύφεση (♭)" aria-label="Ύφεση">♭</button>
           <button id="btn-acc-nat" class="btn btn-sm" type="button" title="Φυσική (♮)" aria-label="Φυσική">♮</button>
+          <button id="btn-chord-join-split" class="btn btn-sm" type="button" title="Ένωση νοτών: ακούγονται μαζί (Ctrl+G)" aria-label="Ένωση νοτών: ακούγονται μαζί (Ctrl+G)"><svg class="fa-ico chord-join-ico" aria-hidden="true"><use href="#ic-chord-join"></use></svg></button>
           <button id="btn-delete-note" class="btn btn-sm btn-danger" type="button" title="Διαγραφή (Del)" aria-label="Διαγραφή"><svg class="fa-ico" aria-hidden="true"><use href="#fa-trash"></use></svg></button>
         </div>
       </div>
@@ -430,6 +458,7 @@
     </div>
     <div class="ctx-row ctx-actions">
       <button class="ctx-btn ctx-wide" data-ctx-act="select-to-here" type="button">Επιλογή ως εδώ</button>
+      <button class="ctx-btn ctx-wide" data-ctx-act="chord-join-split" type="button" title="Ένωση νοτών: ακούγονται μαζί (Ctrl+G)"><svg class="fa-ico chord-join-ico" aria-hidden="true"><use href="#ic-chord-join"></use></svg><span>Ένωση νοτών</span></button>
       <button class="ctx-btn ctx-wide" data-ctx-act="chord" type="button">Συγχορδία…</button>
     </div>
     <div class="ctx-row ctx-actions">
@@ -459,6 +488,7 @@
   <script src="config.js"></script>
   <script src="libs/abcjs-basic-min.js"></script>
   <script src="abc-model.js"></script>
+  <script src="mxl-import.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
