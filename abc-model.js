@@ -39,13 +39,35 @@
     if (!meterStr || meterStr === 'none' || meterStr === 'free') return Infinity;
     if (METERS[meterStr]) return METERS[meterStr].whole;
     if (meterStr === 'C' || meterStr === 'C|') return 1.0;
-    const m = /^(\d+)\s*\/\s*(\d+)$/.exec(String(meterStr).trim());
+    // Και σύνθετα: 3+2+2/8 ή (3+2+2)/8 = 7/8
+    const m = /^\(?\s*(\d+(?:\s*\+\s*\d+)*)\s*\)?\s*\/\s*(\d+)$/.exec(String(meterStr).trim());
     if (m) {
-      const n = parseInt(m[1], 10);
+      const n = sumBeats(m[1]);
       const d = parseInt(m[2], 10);
       if (n > 0 && d > 0) return n / d;
     }
     return 1.0;
+  }
+
+  // «3+2+2» → 7
+  function sumBeats(num) {
+    return String(num).split('+').reduce((a, x) => a + (parseInt(x, 10) || 0), 0);
+  }
+
+  // Μέτρο που ορίζει ο χρήστης: χτύποι («11» ή «3+2+2») και αξία (8). Δέχεται και «11/8» στους χτύπους.
+  // → { ok, abc, beats, den } ή { ok: false, error }
+  function parseCustomMeter(beatsText, denText) {
+    let t = String(beatsText || '').replace(/[()\s]/g, '');
+    let den = parseInt(denText, 10);
+    const slash = /^([^/]+)\/(\d+)$/.exec(t);
+    if (slash) { t = slash[1]; den = parseInt(slash[2], 10); }
+    if (!t) return { ok: false, error: 'Γράψε πόσους χτύπους έχει το μέτρο.' };
+    if (!/^\d{1,2}(\+\d{1,2})*$/.test(t)) return { ok: false, error: 'Γράψε αριθμό, π.χ. 11, ή ομάδες, π.χ. 3+2+2.' };
+    const parts = t.split('+').map(x => parseInt(x, 10));
+    const beats = sumBeats(t);
+    if (parts.some(x => x < 1) || beats > 32 || parts.length > 8) return { ok: false, error: 'Οι χτύποι είναι από 1 ως 32, σε 8 ομάδες το πολύ.' };
+    if (![1, 2, 4, 8, 16, 32].includes(den)) return { ok: false, error: 'Η αξία είναι 1, 2, 4, 8, 16 ή 32.' };
+    return { ok: true, abc: `${parts.join('+')}/${den}`, beats, den };
   }
 
   function keyAccFromAstKey(stKey, rawKeyStr) {
@@ -399,7 +421,7 @@
             if (st.meter) {
               if (st.meter.type === 'common_time' || st.meter.type === 'cut_time') mWhole = 1.0;
               else if (st.meter.type === 'specified' && st.meter.value && st.meter.value[0]) {
-                mWhole = parseInt(st.meter.value[0].num, 10) / parseInt(st.meter.value[0].den, 10);
+                mWhole = sumBeats(st.meter.value[0].num) / parseInt(st.meter.value[0].den, 10);
               }
             }
             voiceState[vId] = {
@@ -431,7 +453,7 @@
             if (st.meter.type === 'none') vs.meterWhole = Infinity;
             else if (st.meter.type === 'common_time' || st.meter.type === 'cut_time') vs.meterWhole = 1.0;
             else if (st.meter.type === 'specified' && st.meter.value && st.meter.value[0]) {
-              const num = parseInt(st.meter.value[0].num, 10);
+              const num = sumBeats(st.meter.value[0].num);
               const den = parseInt(st.meter.value[0].den, 10);
               if (num > 0 && den > 0) vs.meterWhole = num / den;
             }
@@ -467,7 +489,7 @@
               if (el.type === 'none') vs.meterWhole = Infinity;
               else if (el.type === 'common_time' || el.type === 'cut_time') vs.meterWhole = 1.0;
               else if (el.type === 'specified' && el.value && el.value[0]) {
-                vs.meterWhole = parseInt(el.value[0].num, 10) / parseInt(el.value[0].den, 10);
+                vs.meterWhole = sumBeats(el.value[0].num) / parseInt(el.value[0].den, 10);
               }
               continue;
             }
@@ -1521,6 +1543,14 @@
       }
     } else if (field === 'meter') {
       const idx = findTag('M');
+      // Χωρίς L: η μονάδα βγαίνει από το μέτρο. Τη γράφουμε, αλλιώς αλλάζουν όλες οι διάρκειες.
+      if (findTag('L') < 0) {
+        const unit = m => { const w = getMeterWhole(m); return w !== Infinity && w < 0.75 ? '1/16' : '1/8'; };
+        const old = unit(idx >= 0 ? lines[idx].replace(/^\s*M\s*:/, '').replace(/%.*$/, '').trim() : '4/4');
+        if (old !== unit(value)) {
+          lines.splice(idx >= 0 ? idx + 1 : (kIdx >= 0 ? kIdx : lines.length), 0, `L:${old}`);
+        }
+      }
       if (idx >= 0) lines[idx] = `M:${value}`;
       else lines.splice(kIdx >= 0 ? kIdx : lines.length, 0, `M:${value}`);
     } else if (field === 'tempo') {
@@ -2508,6 +2538,7 @@
     DUR_LADDER,
     getSteppedDuration,
     getMeterWhole,
+    parseCustomMeter,
     getKeyAccMap,
     diatonicToMidi,
     midiToClosestDiatonic,

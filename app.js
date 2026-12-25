@@ -545,7 +545,7 @@
       const opt = document.createElement('option');
       opt.value = value;
       opt.textContent = label || value;
-      sel.appendChild(opt);
+      sel.insertBefore(opt, sel.querySelector('option[value="custom"]'));
     }
   }
 
@@ -2232,6 +2232,69 @@
     document.getElementById('inp-chord-free').value = cur;
   }
 
+  const BEAT_NAMES = {
+    1: ['ολόκληρο', 'ολόκληρα'], 2: ['μισό', 'μισά'], 4: ['τέταρτο', 'τέταρτα'], 8: ['όγδοο', 'όγδοα'],
+    16: ['δέκατο έκτο', 'δέκατα έκτα'], 32: ['τριακοστό δεύτερο', 'τριακοστά δεύτερα']
+  };
+  function openMeterModal() {
+    const cur = /^\(?([\d+\s]+)\)?\s*\/\s*(\d+)$/.exec(String(state.analysis ? state.analysis.hdr.meter : '').trim());
+    const beats = cur ? cur[1].replace(/\s/g, '') : '4';
+    const den = cur && BEAT_NAMES[cur[2]] ? cur[2] : '4';
+    const presets = ['5/8', '6/8', '11/8', '12/8', '5/4', '2+2+3/8', '3+2+2/8', '2+2+2+3/8'];
+    openModal(`
+      <div class="modal-head"><strong>Δικό σου μέτρο</strong><button class="btn" type="button" data-close aria-label="Κλείσιμο">✕</button></div>
+      <div class="modal-body">
+        <div class="chord-grid">
+          ${presets.map(m => `<button class="btn" type="button" data-pick-meter="${m}">${m}</button>`).join('')}
+        </div>
+        <div style="display:flex;gap:10px;align-items:flex-end;">
+          <label style="flex:1;min-width:0;font-size:0.84rem;font-weight:700;">Χτύποι
+            <input id="inp-meter-beats" class="ctl-input" style="width:100%;margin-top:4px;" maxlength="24" autocomplete="off" placeholder="π.χ. 11 ή 3+2+2">
+          </label>
+          <label style="font-size:0.84rem;font-weight:700;">Αξία
+            <select id="sel-meter-den" class="ctl-input" style="display:block;margin-top:4px;">
+              ${Object.keys(BEAT_NAMES).map(d => `<option value="${d}">${d} (${BEAT_NAMES[d][1]})</option>`).join('')}
+            </select>
+          </label>
+        </div>
+        <div id="meter-preview" role="status" style="font-size:0.84rem;min-height:1.3em;"></div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn" type="button" data-close>Ακύρωση</button>
+        <button class="btn btn-primary" type="button" data-apply-meter>Εφαρμογή</button>
+      </div>
+    `);
+    const inp = document.getElementById('inp-meter-beats');
+    const sel = document.getElementById('sel-meter-den');
+    inp.value = beats;
+    sel.value = den;
+    const refresh = () => {
+      const r = M.parseCustomMeter(inp.value, sel.value);
+      document.getElementById('meter-preview').textContent = r.ok
+        ? `${r.abc} — ${r.beats} ${BEAT_NAMES[r.den][r.beats === 1 ? 0 : 1]} σε κάθε μέτρο`
+        : r.error;
+      document.querySelector('[data-apply-meter]').disabled = !r.ok;
+    };
+    inp.addEventListener('input', refresh);
+    sel.addEventListener('change', refresh);
+    inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); applyMeterModal(); } });
+    document.querySelectorAll('[data-pick-meter]').forEach(b => b.addEventListener('click', () => {
+      const [n, d] = b.dataset.pickMeter.split('/');
+      inp.value = n; sel.value = d; refresh();
+    }));
+    refresh();
+    inp.focus(); inp.select();
+  }
+  function applyMeterModal() {
+    const r = M.parseCustomMeter(document.getElementById('inp-meter-beats').value, document.getElementById('sel-meter-den').value);
+    if (!r.ok) return;
+    closeModal();
+    if (state.analysis && state.analysis.hdr.meter === r.abc) return;
+    flushPendingTextSync();
+    dismissKeyBanner();
+    applyTextMutation(M.updateHeaderInAbc(state.abcText, 'meter', r.abc));
+  }
+
   function openPartModal() {
     const presets = ['Εισαγωγή', 'Κουπλέ', 'Ρεφρέν', 'Γέφυρα'];
     openModal(`
@@ -3586,6 +3649,11 @@
   document.getElementById('inp-composer').addEventListener('change', () => { renderAll(); pushHistory(); });
 
   const handleMeterChange = (val) => {
+    if (val === 'custom') {
+      syncHeaderInputs(); // το μενού μένει στο ισχύον μέτρο ώσπου να πατηθεί «Εφαρμογή»
+      openMeterModal();
+      return;
+    }
     flushPendingTextSync();
     dismissKeyBanner();
     const meterAbc = (M.METERS[val] && M.METERS[val].abc) || val;
@@ -4003,6 +4071,7 @@
     }
     const pick = e.target.closest('[data-pick-chord]');
     if (pick) { document.getElementById('inp-chord-free').value = pick.dataset.pickChord; return; }
+    if (e.target.closest('[data-apply-meter]')) { applyMeterModal(); return; }
     if (e.target.closest('[data-apply-chord]')) {
       const n = getSelectedNote();
       if (n) {
