@@ -629,16 +629,18 @@ html, body {
 .piano-octave-bar {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
   height: 24px;
 }
+.piano-octave-bar.is-all-visible { display: none; }
 .oct-arrow {
   width: 26px;
   height: 24px;
   border-radius: 6px;
-  border: 1px solid var(--border-strong);
-  background: var(--surface-ctl);
-  color: var(--text-main);
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
   font-size: 0.72rem;
   cursor: pointer;
   display: inline-flex;
@@ -648,33 +650,40 @@ html, body {
 }
 .oct-arrow:hover { background: var(--surface-ctl-hover); }
 .piano-oct-track {
-  flex: 1;
-  height: 22px;
-  background: var(--surface-ctl);
-  border: 1px solid var(--border);
-  border-radius: 999px;
+  flex: 0 1 220px;
+  height: 24px; /* περιοχή αφής· η γραμμή που φαίνεται είναι 6px */
   position: relative;
   cursor: grab;
-  overflow: hidden;
+  touch-action: none;
+}
+.piano-oct-track::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 9px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--border);
 }
 .piano-oct-track:active { cursor: grabbing; }
 .piano-oct-thumb {
   position: absolute;
-  top: 1px;
-  bottom: 1px;
+  top: 9px;
+  height: 6px;
   left: 0;
-  min-width: 110px;
   border-radius: 999px;
   background: var(--accent);
-  color: var(--accent-fg);
-  font-size: 0.72rem;
-  font-weight: 800;
-  display: flex;
-  align-items: center;
-  justify-content: center;
   pointer-events: none;
+}
+.piano-oct-track:hover .piano-oct-thumb,
+.piano-oct-track:active .piano-oct-thumb { filter: brightness(1.12); }
+.oct-range-lbl {
+  flex: 0 0 auto;
+  min-width: 78px;
+  font-size: 0.72rem;
+  color: var(--text-muted);
   white-space: nowrap;
-  padding: 0 10px;
 }
 
 .piano-scroll {

@@ -641,8 +641,10 @@
     const maxScroll = Math.max(1, sc.scrollWidth - sc.clientWidth);
     const ratio = sc.scrollLeft / maxScroll;
     const visFrac = Math.min(1, sc.clientWidth / Math.max(1, sc.scrollWidth));
-    const trackW = track.clientWidth || 300;
-    const thumbW = Math.max(106, Math.round(trackW * visFrac));
+    // Όταν φαίνονται όλα τα πλήκτρα δεν υπάρχει τι να μετακινηθεί
+    document.getElementById('piano-octave-bar').classList.toggle('is-all-visible', sc.clientWidth > 0 && sc.scrollWidth - sc.clientWidth <= 1);
+    const trackW = track.clientWidth || 220;
+    const thumbW = Math.max(28, Math.round(trackW * visFrac));
     const thumbLeft = Math.round(ratio * Math.max(0, trackW - thumbW));
     thumb.style.width = `${thumbW}px`;
     thumb.style.left = `${thumbLeft}px`;
@@ -3551,10 +3553,12 @@
   (function initOctaveDragBar() {
     const sc = document.getElementById('piano-scroll');
     const track = document.getElementById('piano-oct-track');
+    const thumb = document.getElementById('piano-oct-thumb');
     let dragging = false;
+    let grabX = 0; // απόσταση του δείκτη από την αρχή της λαβής
     const scrollToClientX = (clientX) => {
       const r = track.getBoundingClientRect();
-      const frac = Math.max(0, Math.min(1, (clientX - r.left) / Math.max(1, r.width)));
+      const frac = Math.max(0, Math.min(1, (clientX - r.left - grabX) / Math.max(1, r.width - thumb.offsetWidth)));
       const maxScroll = Math.max(0, sc.scrollWidth - sc.clientWidth);
       sc.scrollLeft = frac * maxScroll;
       updatePianoThumb();
@@ -3562,12 +3566,16 @@
     track.addEventListener('pointerdown', e => {
       dragging = true;
       track.setPointerCapture(e.pointerId);
-      scrollToClientX(e.clientX);
+      const t = thumb.getBoundingClientRect();
+      const onThumb = e.clientX >= t.left && e.clientX <= t.right;
+      grabX = onThumb ? e.clientX - t.left : t.width / 2;
+      if (!onThumb) scrollToClientX(e.clientX);
     });
     track.addEventListener('pointermove', e => {
       if (dragging) scrollToClientX(e.clientX);
     });
     track.addEventListener('pointerup', () => { dragging = false; });
+    track.addEventListener('pointercancel', () => { dragging = false; });
     document.getElementById('btn-oct-left').addEventListener('click', () => {
       sc.scrollLeft = Math.max(0, sc.scrollLeft - 7 * getWhiteKeyWidth());
       updatePianoThumb();
