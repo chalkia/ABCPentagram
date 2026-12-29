@@ -1127,11 +1127,10 @@
       atEnd = true;
       if (posInfo.crossedPlainBar) opts._crossedBar = true;
     } else {
+      // Καμία νότα ακόμα. Οι κενές γραμμές στο τέλος φεύγουν: στο ABC η κενή γραμμή κλείνει το κομμάτι και η νότα δεν θα φαινόταν
+      abcText = abcText.replace(/\s+$/, '');
+      if (abcText.length > 0) abcText += '\n';
       insertPos = abcText.length;
-      if (insertPos > 0 && abcText[insertPos - 1] !== '\n') {
-        abcText += '\n';
-        insertPos = abcText.length;
-      }
     }
 
     const keyAccMap = refNote ? refNote.keyAccMap : vMeta.keyAccMap;

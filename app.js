@@ -4313,22 +4313,31 @@
     return d;
   }
 
+  // Με ελληνική (ή άλλη μη λατινική) διάταξη το e.key είναι π.χ. «ψ». Τότε μετράει η θέση του πλήκτρου: KeyC → c.
+  // Σε λατινικές διατάξεις (QWERTY, AZERTY, QWERTZ) ισχύει πάντα το γράμμα που γράφει το πλήκτρο.
+  function getLatinKey(e) {
+    const key = String(e.key || '');
+    const code = /^Key([A-Z])$/.exec(e.code || '');
+    return (code && key.length === 1 && key > '\u024F' ? code[1] : key).toLowerCase();
+  }
+
   document.addEventListener('keydown', e => {
-    if (e.ctrlKey && e.key.toLowerCase() === 'p') { e.preventDefault(); exportPdf(); return; }
-    if (e.ctrlKey && e.shiftKey && e.key.toUpperCase() === 'L') { e.preventDefault(); openTelemetryModal(); return; }
+    const letter = getLatinKey(e);
+    if (e.ctrlKey && letter === 'p') { e.preventDefault(); exportPdf(); return; }
+    if (e.ctrlKey && e.shiftKey && letter === 'l') { e.preventDefault(); openTelemetryModal(); return; }
     if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') return;
-    if (e.ctrlKey && e.key.toLowerCase() === 'z') { e.preventDefault(); doUndo(); return; }
-    if (e.ctrlKey && e.key.toLowerCase() === 'y') { e.preventDefault(); doRedo(); return; }
-    if (e.ctrlKey && e.key.toLowerCase() === 'a') { e.preventDefault(); doSelectAllInVoice(); return; }
-    if (e.ctrlKey && e.key.toLowerCase() === 'g') {
+    if (e.ctrlKey && letter === 'z') { e.preventDefault(); doUndo(); return; }
+    if (e.ctrlKey && letter === 'y') { e.preventDefault(); doRedo(); return; }
+    if (e.ctrlKey && letter === 'a') { e.preventDefault(); doSelectAllInVoice(); return; }
+    if (e.ctrlKey && letter === 'g') {
       e.preventDefault();
       if (e.shiftKey) doSplitChordToNotes();
       else doJoinNotesToChord();
       return;
     }
-    if (e.ctrlKey && e.key.toLowerCase() === 'c') { e.preventDefault(); doCopySelection(); return; }
-    if (e.ctrlKey && e.key.toLowerCase() === 'x') { e.preventDefault(); doCutSelection(); return; }
-    if (e.ctrlKey && e.key.toLowerCase() === 'v') { e.preventDefault(); doPasteSelection(); return; }
+    if (e.ctrlKey && letter === 'c') { e.preventDefault(); doCopySelection(); return; }
+    if (e.ctrlKey && letter === 'x') { e.preventDefault(); doCutSelection(); return; }
+    if (e.ctrlKey && letter === 'v') { e.preventDefault(); doPasteSelection(); return; }
 
     if (e.key === ' ' || e.code === 'Space') {
       e.preventDefault();
@@ -4372,11 +4381,11 @@
     }
 
     const keyLetterIdx = { c: 0, d: 1, e: 2, f: 3, g: 4, a: 5, b: 6 };
-    if (keyLetterIdx[e.key.toLowerCase()] !== undefined) {
+    if (keyLetterIdx[letter] !== undefined) {
       if (e.ctrlKey || e.metaKey || e.altKey) return; // Ctrl+F, Ctrl+D κ.λπ. ανήκουν στον browser
       flushPendingTextSync();
       const vm = getActiveVoiceMeta();
-      const d = getTypedDiatonic(keyLetterIdx[e.key.toLowerCase()], vm);
+      const d = getTypedDiatonic(keyLetterIdx[letter], vm);
       const midi = M.diatonicToMidi(d, vm.keyStr, null, vm.keyAccMap);
       if (state.inputMode === 'practice') {
         lastPracticeDiatonic = d;
