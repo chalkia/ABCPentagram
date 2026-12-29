@@ -152,7 +152,13 @@
 
   function getActiveVoiceMeta() {
     if (!state.analysis || !state.analysis.voicesMeta.length) {
-      return { voiceIdx: 0, clef: 'treble', keyStr: 'C', keyAccMap: {}, unitWhole: 0.125 };
+      // Κενή παρτιτούρα: δεν υπάρχει ακόμα φωνή, άρα κλειδί και οπλισμός διαβάζονται από τη γραμμή K:
+      const hdr = state.analysis && state.analysis.hdr;
+      const cm = /clef=(treble-8|bass-8|treble|bass)/i.exec((hdr && hdr.keyLine) || '');
+      return {
+        voiceIdx: 0, clef: cm ? cm[1].toLowerCase() : 'treble',
+        keyStr: (hdr && hdr.initialKeyStr) || 'C', keyAccMap: {}, unitWhole: (hdr && hdr.unitWhole) || 0.125
+      };
     }
     return state.analysis.voicesMeta[state.activeVoice] || state.analysis.voicesMeta[0];
   }
@@ -630,7 +636,16 @@
 
   // --- Draggable Full-Range Piano (C1–B6) ---
   let pianoBuiltForSolfege = null;
-  function getWhiteKeyWidth() { return window.innerWidth <= 767 ? 32 : 36; }
+  // Το πλάτος του λευκού πλήκτρου ορίζεται μόνο στη CSS (--white-key-w). Τα μαύρα τοποθετούνται επίσης από τη CSS.
+  function getWhiteKeyWidth() {
+    const inner = document.querySelector('.piano-inner');
+    const cs = inner && window.getComputedStyle(inner); // null σε κρυφό iframe σε ορισμένους browser
+    return (cs && parseFloat(cs.getPropertyValue('--white-key-w'))) || 36;
+  }
+  // Θέση κύλισης σε πλήκτρα (όχι px), ώστε να μένει ίδια όταν αλλάζει το πλάτος ή όταν το πιάνο ήταν κρυφό
+  let pianoLeftKeys = null;
+  let pianoLayoutKw = 0;
+  let pianoRestorePending = false;
 
   const WHITE_NAMES_EL = ['Ντο', 'Ρε', 'Μι', 'Φα', 'Σολ', 'Λα', 'Σι'];
   const WHITE_NAMES_EN = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
@@ -641,6 +656,12 @@
     const thumb = document.getElementById('piano-oct-thumb');
     const lbl = document.getElementById('lbl-oct-range');
     if (!sc || !track || !thumb || !lbl) return;
+    if (sc.clientWidth <= 0) { pianoRestorePending = true; return; } // κρυφό: οι τιμές 0 δεν λένε τίποτα για την οκτάβα
+    const kw = getWhiteKeyWidth();
+    if (pianoLeftKeys !== null && (pianoRestorePending || kw !== pianoLayoutKw)) sc.scrollLeft = pianoLeftKeys * kw;
+    pianoRestorePending = false;
+    pianoLayoutKw = kw;
+    pianoLeftKeys = sc.scrollLeft / kw;
     const maxScroll = Math.max(1, sc.scrollWidth - sc.clientWidth);
     const ratio = sc.scrollLeft / maxScroll;
     const visFrac = Math.min(1, sc.clientWidth / Math.max(1, sc.scrollWidth));
@@ -652,7 +673,6 @@
     thumb.style.width = `${thumbW}px`;
     thumb.style.left = `${thumbLeft}px`;
 
-    const kw = getWhiteKeyWidth();
     const firstFull = Math.max(0, Math.min(41, Math.ceil((sc.scrollLeft - 1) / kw)));
     const lastFull = Math.max(firstFull, Math.min(41, Math.floor((sc.scrollLeft + sc.clientWidth + 1) / kw) - 1));
     const startOct = 1 + Math.floor(firstFull / 7);
@@ -747,7 +767,15 @@
     const sc = document.getElementById('piano-scroll');
     if (!sc) return;
     const clamped = Math.max(1, Math.min(5, oct));
+    if (sc.clientWidth <= 0) { // κρυφό πιάνο: η θέση εφαρμόζεται μόλις φανεί
+      pianoLeftKeys = (clamped - 1) * 7;
+      pianoRestorePending = true;
+      state.baseOctave = clamped;
+      return;
+    }
     sc.scrollLeft = (clamped - 1) * 7 * getWhiteKeyWidth();
+    pianoRestorePending = false;
+    pianoLayoutKw = getWhiteKeyWidth();
     updatePianoThumb();
   }
 
@@ -774,7 +802,6 @@
       pianoBuiltForSolfege = state.solfege;
       const whitesEl = document.getElementById('piano-whites');
       const blacksEl = document.getElementById('piano-blacks');
-      const kw = getWhiteKeyWidth();
       const whiteOffsets = [0, 2, 4, 5, 7, 9, 11];
       const blackOffsets = [
         { pos: 1, semi: 1 }, { pos: 2, semi: 3 },
@@ -793,8 +820,7 @@
         }
         for (const b of blackOffsets) {
           const midi = (oct + 1) * 12 + b.semi;
-          const leftPx = (o * 7 + b.pos) * kw - (kw * 0.30);
-          blacksHtml += `<button class="black-key" type="button" data-midi="${midi}" style="left:${leftPx}px;" aria-label="${formatMidiName(midi)}"></button>`;
+          blacksHtml += `<button class="black-key" type="button" data-midi="${midi}" style="--after-whites:${o * 7 + b.pos};" aria-label="${formatMidiName(midi)}"></button>`;
         }
       }
       whitesEl.innerHTML = whitesHtml;
@@ -2160,6 +2186,91 @@
     renderSelectionAndCursor();
   }
 
+  // Οι ήχοι από στολίδια (τρίλια, μορντέντε, αποτζιατούρα) έρχονται από την ABCJS χωρίς θέση στο κείμενο.
+  // Εδώ κάθε ήχος παίρνει τη νότα στην οποία ανήκει (owner). Το state.audioSchedule δεν αλλάζει.
+  function getScheduleWithOwners() {
+    const notes = state.analysis.notes.filter(n => !n.isRest);
+    const voiceByChar = new Map(notes.map(n => [n.startChar, n.voiceIdx]));
+    const tracks = new Map();
+    state.audioSchedule.forEach(ev => {
+      if (!tracks.has(ev.trackIdx)) tracks.set(ev.trackIdx, []);
+      tracks.get(ev.trackIdx).push({ ...ev, owner: typeof ev.startChar === 'number' ? ev.startChar : null, isReal: typeof ev.startChar === 'number' });
+    });
+    const all = [];
+    tracks.forEach(evs => {
+      let prev = null;
+      evs.forEach((ev, i) => {
+        if (ev.isReal) { prev = ev.startChar; all.push(ev); return; }
+        const nextEv = evs.slice(i + 1).find(x => x.isReal);
+        const next = nextEv ? nextEv.startChar : null;
+        const voice = voiceByChar.get(prev !== null ? prev : next);
+        const inVoice = notes.filter(n => voice === undefined || n.voiceIdx === voice);
+        const after = inVoice.find(n => prev === null || n.startChar > prev);
+        if (after && (next === null || after.startChar <= next)) ev.owner = after.startChar;
+        else {
+          const before = inVoice.filter(n => next !== null && n.startChar < next).pop();
+          ev.owner = before ? before.startChar : next;
+        }
+        all.push(ev);
+      });
+    });
+    return all.sort((x, y) => x.start - y.start);
+  }
+
+  function getFirstStarts(all) {
+    const first = new Map();
+    [true, false].forEach(real => all.forEach(ev => {
+      if (ev.isReal === real && ev.owner !== null && !first.has(ev.owner)) first.set(ev.owner, ev.start);
+    }));
+    return first;
+  }
+
+  // Μόνο οι επιλεγμένες νότες, μία φορά, με τη σειρά τους. Μέσα σε επανάληψη κάθε νότα υπάρχει στο πρόγραμμα
+  // πολλές φορές: κρατάμε το πρώτο πέρασμα, και ό,τι δεν είναι επιλεγμένο ανάμεσα δεν αφήνει κενό χρόνου.
+  function getSelectionPlaybackEvents(selList) {
+    const EPS = 0.0001;
+    const notes = state.analysis.notes;
+    const durByChar = new Map(selList.map(i => [notes[i].startChar, notes[i].durationWhole || 0]));
+    const selVoices = new Set(selList.map(i => notes[i].voiceIdx));
+    const voiceByChar = new Map(notes.map(n => [n.startChar, n.voiceIdx]));
+    const all = getScheduleWithOwners();
+    const firstStart = getFirstStarts(all);
+    const chosen = new Set(all.filter(ev => {
+      if (!durByChar.has(ev.owner)) return false;
+      const rel = Math.abs(ev.start - firstStart.get(ev.owner));
+      return rel < EPS || rel < durByChar.get(ev.owner) - EPS;
+    }));
+    const out = [];
+    let cut = 0;
+    let skipFrom = null;
+    for (const ev of all) {
+      if (chosen.has(ev)) {
+        if (skipFrom !== null && ev.start > skipFrom + EPS) cut += ev.start - skipFrom;
+        skipFrom = null;
+        out.push({ ...ev, start: ev.start - cut });
+      } else if (out.length > 0 && skipFrom === null && selVoices.has(voiceByChar.get(ev.owner))
+        && ev.start > out[out.length - 1].start + cut + EPS) {
+        skipFrom = ev.start;
+      }
+    }
+    return out;
+  }
+
+  // Από πού αρχίζει το «Από εδώ». Σε παύση ή στο δεύτερο μισό σύζευξης: η επόμενη νότα της ίδιας φωνής. Καμία → null
+  function getStartFromNote(sel) {
+    const all = getScheduleWithOwners();
+    const own = all.filter(ev => ev.owner === sel.startChar);
+    if (own.length > 0) {
+      const first = getFirstStarts(all).get(sel.startChar);
+      return Math.min(...own.filter(ev => Math.abs(ev.start - first) < Math.max(sel.durationWhole || 0, 0.0002) - 0.0001).map(ev => ev.start), first);
+    }
+    const voiceByChar = new Map(state.analysis.notes.map(n => [n.startChar, n.voiceIdx]));
+    const later = all.filter(ev => ev.owner !== null && ev.owner > sel.startChar && voiceByChar.get(ev.owner) === sel.voiceIdx);
+    if (later.length === 0) return null;
+    const nextChar = Math.min(...later.map(ev => ev.owner));
+    return Math.min(...later.filter(ev => ev.owner === nextChar).map(ev => ev.start));
+  }
+
   function startPlayback(fromCursor) {
     flushPendingTextSync();
     stopPlayback();
@@ -2168,27 +2279,24 @@
     const bpm = (state.analysis && state.analysis.hdr && state.analysis.hdr.tempoBpm) || 105;
     const wholeSec = (60 / bpm) * 4;
     let startOffset = 0;
-    let endOffset = Infinity;
+    let events = null;
 
     if (fromCursor) {
       const selList = getSelectedIndicesList();
       if (selList.length > 1 && state.analysis) {
-        const charSet = new Set(selList.map(i => state.analysis.notes[i] && state.analysis.notes[i].startChar).filter(c => typeof c === 'number'));
-        const matched = state.audioSchedule.filter(ev => charSet.has(ev.startChar));
-        if (matched.length > 0) {
-          startOffset = Math.min(...matched.map(ev => ev.start));
-          endOffset = Math.max(...matched.map(ev => ev.start + ev.duration));
-        }
+        events = getSelectionPlaybackEvents(selList);
+        if (events.length > 0) startOffset = events[0].start;
       } else {
         const sel = getSelectedNote();
-        if (sel) {
-          const match = state.audioSchedule.find(ev => ev.startChar === sel.startChar);
-          if (match) startOffset = match.start;
+        if (sel && state.analysis) {
+          const from = getStartFromNote(sel);
+          if (from === null) { state.lastPlaybackEvents = []; return; }
+          startOffset = from;
         }
       }
     }
 
-    const events = state.audioSchedule.filter(ev => ev.start >= startOffset - 0.0001 && ev.start < endOffset - 0.0001);
+    if (!events) events = state.audioSchedule.filter(ev => ev.start >= startOffset - 0.0001);
     state.lastPlaybackEvents = events.map(ev => ({ start: ev.start, duration: ev.duration, pitch: ev.pitch, startChar: ev.startChar }));
     if (events.length === 0) return;
 
@@ -3591,6 +3699,10 @@
     insertNote(midi);
   });
   document.getElementById('piano-scroll').addEventListener('scroll', updatePianoThumb);
+  // Αλλαγή πλάτους ή εμφάνιση μετά από κρύψιμο (π.χ. μέσα σε iframe)
+  if (typeof ResizeObserver === 'function') {
+    new ResizeObserver(() => updatePianoThumb()).observe(document.getElementById('piano-scroll'));
+  }
 
   // Draggable Octave Bar (smooth horizontal keyboard scroll without accidental key presses)
   (function initOctaveDragBar() {
@@ -4177,6 +4289,30 @@
     if (e.target.closest('[data-copy-telemetry]')) { navigator.clipboard?.writeText(document.getElementById('telemetry-text').value); }
   });
 
+  // Γράμμα C–B από το πληκτρολόγιο: η οκτάβα που φέρνει τη νότα πιο κοντά στην προηγούμενη (ως μία τετάρτη).
+  // Χωρίς προηγούμενη νότα: Ντο4–Σι4 στο κλειδί Σολ, Ντο3–Σι3 στο Φα. Δεν εξαρτάται από το τι φαίνεται στο πιάνο.
+  let lastPracticeDiatonic = null;
+  function getTypedDiatonic(letterIdx, vm) {
+    const MIN = 7, MAX = 48; // Ντο1–Σι6, όσο και το πιάνο
+    let ref = null;
+    if (state.inputMode === 'practice' && lastPracticeDiatonic !== null) ref = lastPracticeDiatonic;
+    else {
+      const all = (state.analysis && state.analysis.notes) || [];
+      const pitched = all.filter(n => n.voiceIdx === vm.voiceIdx && !n.isRest && n.pitches && n.pitches.length > 0);
+      const cur = state.cursorNoteIdx !== null ? all[state.cursorNoteIdx] : null;
+      const limit = cur && cur.voiceIdx === vm.voiceIdx ? cur.idx : Infinity;
+      const refNote = (state.insertBeforeFirst ? null : pitched.filter(n => n.idx <= limit).pop())
+        || (state.insertBeforeFirst || limit !== Infinity ? pitched[0] : null);
+      if (refNote) ref = Math.max(...refNote.pitches.map(p => p.diatonic));
+    }
+    let d;
+    if (ref === null) d = ((vm.clef === 'bass' || vm.clef === 'bass-8') ? 21 : 28) + letterIdx;
+    else d = ref + ((((letterIdx - ref + 3) % 7) + 7) % 7) - 3;
+    while (d < MIN) d += 7;
+    while (d > MAX) d -= 7;
+    return d;
+  }
+
   document.addEventListener('keydown', e => {
     if (e.ctrlKey && e.key.toLowerCase() === 'p') { e.preventDefault(); exportPdf(); return; }
     if (e.ctrlKey && e.shiftKey && e.key.toUpperCase() === 'L') { e.preventDefault(); openTelemetryModal(); return; }
@@ -4237,13 +4373,17 @@
 
     const keyLetterIdx = { c: 0, d: 1, e: 2, f: 3, g: 4, a: 5, b: 6 };
     if (keyLetterIdx[e.key.toLowerCase()] !== undefined) {
+      if (e.ctrlKey || e.metaKey || e.altKey) return; // Ctrl+F, Ctrl+D κ.λπ. ανήκουν στον browser
+      flushPendingTextSync();
       const vm = getActiveVoiceMeta();
-      const d = state.baseOctave * 7 + keyLetterIdx[e.key.toLowerCase()];
+      const d = getTypedDiatonic(keyLetterIdx[e.key.toLowerCase()], vm);
       const midi = M.diatonicToMidi(d, vm.keyStr, null, vm.keyAccMap);
       if (state.inputMode === 'practice') {
+        lastPracticeDiatonic = d;
         playTone(midi, 0.30);
         return;
       }
+      lastPracticeDiatonic = null;
       insertNote(midi, d);
       return;
     }

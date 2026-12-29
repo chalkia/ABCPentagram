@@ -698,9 +698,10 @@ html, body {
 }
 .piano-scroll::-webkit-scrollbar { display: none; }
 .piano-inner {
+  --white-key-w: 36px; /* μοναδική πηγή για το πλάτος: λευκά, μαύρα (left) και app.js */
   position: relative;
   height: 100%;
-  width: 1512px; /* 42 white keys * 36px */
+  width: calc(42 * var(--white-key-w));
 }
 .piano-whites {
   display: flex;
@@ -708,7 +709,7 @@ html, body {
   width: 100%;
 }
 .white-key {
-  flex: 0 0 36px;
+  flex: 0 0 var(--white-key-w);
   height: 100%;
   background: #ffffff;
   border: none;
@@ -801,6 +802,7 @@ body.theme-light .black-key.is-note-selected {
 .black-key {
   position: absolute;
   top: 0;
+  left: calc((var(--after-whites) - 0.3) * var(--white-key-w));
   height: 100%;
   width: 22px;
   background: linear-gradient(180deg, #1b2826 0%, #0d1514 100%);
@@ -1023,8 +1025,7 @@ body.theme-light .black-key.is-note-selected {
   .dock-row .btn, .dock-row .seg-switch { flex-shrink: 0; }
   .topbar .btn { min-width: 34px; padding: 0 7px; }
   .piano-scroll { height: 104px; }
-  .white-key { flex: 0 0 32px; }
-  .piano-inner { width: 1344px; }
+  .piano-inner { --white-key-w: 32px; }
   .black-key { width: 19px; }
   .score-meta { display: none; }
 }
