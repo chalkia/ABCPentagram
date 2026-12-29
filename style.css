@@ -974,12 +974,25 @@ body.theme-light .black-key.is-note-selected {
   .fb-short { display: inline; }
 }
 
+/* --- Κεφαλίδα σε μεσαία πλάτη (tablet, στενό παράθυρο ή πλαίσιο): φεύγουν πρώτα τα δευτερεύοντα,
+   ώστε τα κουμπιά αναπαραγωγής να μην πέφτουν πάνω στα μενού --- */
+@media (max-width: 1199px) {
+  .brand-ver { display: none; }
+}
+@media (max-width: 1059px) {
+  .topbar .hide-narrow-lbl, .topbar .fb-short { display: none; }
+}
+@media (max-width: 919px) {
+  #brand-name { display: none; }
+}
+
 /* --- Responsive Mobile (<= 767px): All 4 zones ALWAYS visible --- */
 @media (max-width: 767px) {
   .mob-hide { display: none !important; }
   .mobile-only { display: inline-flex; }
   .hide-narrow-lbl { display: none; }
   .brand-ver { display: none; }
+  #brand-name { display: inline; }
   .topbar { padding: 4px 8px; gap: 6px; }
   .app-shell { padding: 4px 6px 6px; gap: 5px; }
   .score-meta-bar { padding: 5px 8px; gap: 4px; }
@@ -1014,4 +1027,8 @@ body.theme-light .black-key.is-note-selected {
   .piano-inner { width: 1344px; }
   .black-key { width: 19px; }
   .score-meta { display: none; }
+}
+
+@media (max-width: 389px) {
+  #brand-name { display: none; }
 }
