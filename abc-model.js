@@ -252,6 +252,31 @@
     return { line, message: elMsg, isError };
   }
 
+  // «3/2», «/», «//», «3/» → [αριθμητής, παρονομαστής]
+  function lenToFrac(len) {
+    const m = /^(\d*)(\/*)(\d*)$/.exec(String(len || ''));
+    if (!m) return null;
+    const den = m[3] ? parseInt(m[3], 10) : Math.pow(2, m[2].length);
+    return den > 0 ? [m[1] ? parseInt(m[1], 10) : 1, den] : null;
+  }
+
+  // [d3f3] → [df]3: με ίδια αξία μέσα στην αγκύλη, η αξία πάει έξω, ώστε οι αλλαγές να μην πολλαπλασιάζονται
+  function hoistChordLen(core, outerLen) {
+    const inner = [];
+    const re = /([\^_=]*[A-Ga-g][,']*)(\d*\/*\d*)/g;
+    const bare = core.replace(re, (_f, note, l) => { inner.push(l); return note; });
+    if (inner.length === 0 || inner[0] === '' || inner.some(l => l !== inner[0])) return { core, len: outerLen };
+    const a = lenToFrac(inner[0]);
+    const b = lenToFrac(outerLen);
+    if (!a || !b) return { core, len: outerLen };
+    const n = a[0] * b[0];
+    const d = a[1] * b[1];
+    let g = n, r = d;
+    while (r) { const t = g % r; g = r; r = t; }
+    const num = n / g, den = d / g;
+    return { core: bare, len: den === 1 ? (num === 1 ? '' : String(num)) : `${num === 1 ? '' : num}/${den === 2 ? '' : den}` };
+  }
+
   function parseNoteSlice(rawSlice) {
     let s = String(rawSlice || '');
     const leadM = /^(\s*)/.exec(s);
@@ -264,7 +289,8 @@
 
     let prefix = '';
     while (s.length > 0) {
-      const m = /^(?:"[^"]*"|![^!]*!|\+[^+]*\+|\{[^}]*\}|\(\d+(?::\d+:\d+)?|\(|&|[.~HLMOPSTuv])/.exec(s);
+      // Το κενό μετά το πρόθεμα ανήκει σε αυτό: "G" B
+      const m = /^(?:"[^"]*"|![^!]*!|\+[^+]*\+|\{[^}]*\}|\(\d+(?::\d+:\d+)?|\(|&|[.~HLMOPSTuv])\s*/.exec(s);
       if (m) { prefix += m[0]; s = s.slice(m[0].length); }
       else break;
     }
@@ -278,13 +304,18 @@
       }
     }
     if (!core) {
-      const cm = /^(?:[\^_=]*[A-Ga-g][,']*|[zZxX])/.exec(s);
+      const cm = /^(?:[\^_=]*[A-Ga-g][,']*|[\^_]+\d*\/\d*[A-Ga-g][,']*|[zZxX])/.exec(s); // και ^/E (μικροδιάστημα)
       if (cm) { core = cm[0]; s = s.slice(cm[0].length); }
     }
 
     const lm = /^(?:\d+(?:\/+\d*)?|\/+\d*)?/.exec(s);
-    const len = lm ? lm[0] : '';
+    let len = lm ? lm[0] : '';
     s = s.slice(len.length);
+    if (core.startsWith('[')) {
+      const hoisted = hoistChordLen(core, len);
+      core = hoisted.core;
+      len = hoisted.len;
+    }
 
     const bm = /^[<>]+/.exec(s);
     const broken = bm ? bm[0] : '';
@@ -312,6 +343,46 @@
     return items;
   }
 
+  // Q: → τέταρτα στο λεπτό. Q:3/8=80 → 120, Q:1/8=120 → 60, Q:120 → 120. Άγνωστο → 0
+  function quarterBpmFromTempo(val) {
+    const t = String(val || '').replace(/"[^"]*"/g, ' ').replace(/%.*$/, '');
+    const m = /^([^=]*)=\s*(\d+(?:\.\d+)?)/.exec(t);
+    if (!m) {
+      const plain = /(\d+(?:\.\d+)?)/.exec(t);
+      return plain ? Math.round(parseFloat(plain[1])) : 0;
+    }
+    let unit = 0;
+    for (const f of m[1].matchAll(/(\d+)\s*\/\s*(\d+)/g)) {
+      if (parseInt(f[2], 10) > 0) unit += parseInt(f[1], 10) / parseInt(f[2], 10);
+    }
+    return Math.round(parseFloat(m[2]) * (unit > 0 ? unit : 0.25) * 4);
+  }
+
+  // «1/8», «1» → κλάσμα ολοκλήρου. Άγνωστο → 0
+  function parseUnitLen(val) {
+    const m = /^\s*(\d+)\s*(?:\/\s*(\d+))?/.exec(String(val || ''));
+    if (!m) return 0;
+    const d = m[2] ? parseInt(m[2], 10) : 1;
+    return d > 0 ? parseInt(m[1], 10) / d : 0;
+  }
+
+  // Αλλαγές L: μέσα στο κομμάτι (γραμμή L: ή [L:1/4]) με τη θέση τους στο κείμενο
+  function findUnitChanges(raw) {
+    const k = /^[ \t]*K[ \t]*:.*$/m.exec(raw);
+    if (!k) return [];
+    const out = [];
+    const re = /^[ \t]*L[ \t]*:([^\n%]*)|\[L[ \t]*:([^\]\n]*)\]|^[ \t]*X[ \t]*:/gm;
+    re.lastIndex = k.index + k[0].length;
+    let m;
+    while ((m = re.exec(raw)) !== null) {
+      const val = m[1] !== undefined ? m[1] : m[2];
+      if (val === undefined) break; // επόμενο κομμάτι
+      const unit = parseUnitLen(val);
+      if (unit > 0) out.push({ pos: m.index, unit });
+    }
+    return out;
+  }
+
   function extractHeaderInfo(abcText) {
     const lines = String(abcText || '').split('\n');
     let title = 'Νέα Παρτιτούρα';
@@ -336,11 +407,10 @@
       if (tag === 'T' && titleLineIdx < 0) { title = val; titleLineIdx = i; }
       else if (tag === 'C' && composerLineIdx < 0) { composer = val; composerLineIdx = i; }
       else if (tag === 'M' && meterLineIdx < 0) { meter = val; meterLineIdx = i; }
-      else if (tag === 'L' && unitLineIdx < 0) { unitStr = val; unitLineIdx = i; }
+      else if (tag === 'L' && unitLineIdx < 0 && keyLineIdx < 0) { unitStr = val; unitLineIdx = i; }
       else if (tag === 'Q' && tempoLineIdx < 0) {
         tempoLineIdx = i;
-        const bm = /=\s*(\d+)/.exec(val) || /(\d+)/.exec(val);
-        if (bm) tempoBpm = parseInt(bm[1], 10) || 105;
+        tempoBpm = quarterBpmFromTempo(val) || 105;
       } else if (tag === 'K' && keyLineIdx < 0) {
         keyLine = val; keyLineIdx = i;
       }
@@ -348,8 +418,7 @@
 
     let unitWhole = 0.125;
     if (unitStr) {
-      const um = /^(\d+)\s*\/\s*(\d+)$/.exec(unitStr);
-      if (um) unitWhole = parseInt(um[1], 10) / parseInt(um[2], 10);
+      unitWhole = parseUnitLen(unitStr) || 0.125;
     } else {
       const mw = getMeterWhole(meter);
       unitWhole = (mw !== Infinity && mw < 0.75) ? 0.0625 : 0.125;
@@ -386,6 +455,13 @@
     const notes = [];
     const bars = [];
     const voicesMeta = [];
+
+    const unitChanges = findUnitChanges(raw);
+    const unitAt = (pos) => {
+      let u = hdr.unitWhole;
+      for (const c of unitChanges) { if (c.pos > pos) break; u = c.unit; }
+      return u;
+    };
 
     const lineStarts = [0];
     for (let i = 0; i < raw.length; i++) {
@@ -553,6 +629,7 @@
               if (vs.tupletRem > 0) vs.tupletRem--;
 
               const rawSlice = raw.slice(el.startChar, el.endChar);
+              vs.unitWhole = unitAt(el.startChar);
               const durWhole = typeof el.duration === 'number' ? el.duration : vs.unitWhole;
               const mult = el.tripletMultiplier || activeMult;
               const actualWhole = durWhole * mult;
@@ -1281,7 +1358,7 @@
 
     const parsed = parseNoteSlice(n.rawSlice);
     const keepSlurs = (parsed.prefix.match(/\(/g) || []).join('') + (parsed.suffix.match(/\)/g) || []).join('');
-    edits.push({ start: n.startChar, end: n.endChar, text: keepSlurs });
+    edits.push({ start: n.startChar, end: n.endChar, text: keepSlurs.replace('()', '') });
     const res = applyEdits(abcText, edits);
     if (!res.ok) return res;
 
@@ -1297,7 +1374,9 @@
     const n = analysis.notes[noteIdx];
     if (!n) return { ok: false, abcText };
     const parsed = parseNoteSlice(n.rawSlice);
-    const cleanedPrefix = parsed.prefix.replace(/"(?![^_<>\@])[^"]*"/g, '');
+    // Φεύγει η παλιά συγχορδία. Οι σημειώσεις κειμένου ("^…", "_…", "<…", ">…", "@…") μένουν.
+    const cleanedPrefix = parsed.prefix.replace(/"([^"]*)"/g, (full, inner) => (/^[\^_<>@]/.test(inner) ? full : ''));
+    chordStr = String(chordStr || '').replace(/["\r\n]/g, '').trim();
     parsed.prefix = (chordStr ? `"${chordStr}"` : '') + cleanedPrefix;
     return applyEdits(abcText, [{ start: n.startChar, end: n.endChar, text: rebuildNoteSlice(parsed) }]);
   }
@@ -1544,7 +1623,8 @@
     } else if (field === 'meter') {
       const idx = findTag('M');
       // Χωρίς L: η μονάδα βγαίνει από το μέτρο. Τη γράφουμε, αλλιώς αλλάζουν όλες οι διάρκειες.
-      if (findTag('L') < 0) {
+      const lIdx = findTag('L');
+      if (lIdx < 0 || (kIdx >= 0 && lIdx > kIdx)) {
         const unit = m => { const w = getMeterWhole(m); return w !== Infinity && w < 0.75 ? '1/16' : '1/8'; };
         const old = unit(idx >= 0 ? lines[idx].replace(/^\s*M\s*:/, '').replace(/%.*$/, '').trim() : '4/4');
         if (old !== unit(value)) {
@@ -1556,8 +1636,9 @@
     } else if (field === 'tempo') {
       const idx = findTag('Q');
       if (idx >= 0) {
-        if (/=\s*\d+/.test(lines[idx])) lines[idx] = lines[idx].replace(/=\s*\d+/, `=${value}`);
-        else lines[idx] = `Q:1/4=${value}`;
+        // Το μενού δείχνει ♩, άρα γράφεται πάντα σε τέταρτα. Λέξεις όπως "Allegro" μένουν.
+        const words = lines[idx].match(/"[^"]*"/g) || [];
+        lines[idx] = `Q:${words.length ? words.join(' ') + ' ' : ''}1/4=${value}`;
       } else {
         lines.splice(kIdx >= 0 ? kIdx : lines.length, 0, `Q:1/4=${value}`);
       }
@@ -1992,14 +2073,22 @@
   function stepDurationRangeInAbc(abcText, analysis, noteIndices, stepDir, ABCJS) {
     if (!analysis || !noteIndices || noteIndices.length === 0) return { ok: false, abcText };
     const sorted = [...new Set(noteIndices)].sort((a, b) => a - b);
+    const original = abcText;
+    // c>d → c3/2 d/2 πριν αλλάξει η αξία, αλλιώς το > ξαναπολλαπλασιάζει τη νέα διάρκεια
+    if (ABCJS) {
+      for (const idx of sorted) {
+        const exp = expandBrokenRhythmIfNeeded(abcText, ABCJS, idx);
+        if (exp.changed) { abcText = exp.abcText; analysis = exp.analysis; }
+      }
+    }
     const edits = [];
     for (const idx of sorted) {
       const n = analysis.notes[idx];
-      if (!n || n.inTuplet) return { ok: false, abcText };
+      if (!n || n.inTuplet) return { ok: false, abcText: original };
       const target = getSteppedDuration(n.durationWhole, stepDir);
-      if (target === null) return { ok: false, abcText };
+      if (target === null) return { ok: false, abcText: original };
       const lenStr = wholeToAbcLen(target, n.unitWhole);
-      if (lenStr === null) return { ok: false, abcText };
+      if (lenStr === null) return { ok: false, abcText: original };
       const parsed = parseNoteSlice(n.rawSlice);
       parsed.len = lenStr;
       edits.push({ start: n.startChar, end: n.endChar, text: rebuildNoteSlice(parsed) });

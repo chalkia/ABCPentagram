@@ -9,11 +9,14 @@
   const COPYRIGHT_HOLDER = String(CFG.COPYRIGHT_HOLDER || '').trim();
   const FEEDBACK_FORM_URL = String(CFG.FEEDBACK_FORM_URL || '').trim();
 
-  const LS_ABC = 'abcpentagram.abc';
-  const LS_SETTINGS = 'abcpentagram.settings';
-  const LS_ZOOM_DESKTOP = 'abcpentagram.zoom';
-  const LS_ZOOM_MOBILE = 'abcpentagram.zoomMobile';
-  const LS_CLEF_CHANGE = 'abcpentagram.clefChange';
+  // Προαιρετικό APP_CONFIG.STORAGE_PREFIX: ξεχωριστή αποθήκευση όταν ο editor μπαίνει σε άλλη σελίδα του ίδιου origin
+  const DEFAULT_STORAGE_PREFIX = 'abcpentagram';
+  const STORAGE_PREFIX = (typeof CFG.STORAGE_PREFIX === 'string' && CFG.STORAGE_PREFIX.trim()) || DEFAULT_STORAGE_PREFIX;
+  const LS_ABC = `${STORAGE_PREFIX}.abc`;
+  const LS_SETTINGS = `${STORAGE_PREFIX}.settings`;
+  const LS_ZOOM_DESKTOP = `${STORAGE_PREFIX}.zoom`;
+  const LS_ZOOM_MOBILE = `${STORAGE_PREFIX}.zoomMobile`;
+  const LS_CLEF_CHANGE = `${STORAGE_PREFIX}.clefChange`;
   const ZOOM_STEPS = [50, 67, 75, 90, 100, 110, 125, 150, 175, 200];
   const ABCJS_STAFF_UNITS = 31.7;
   const DESKTOP_BASE_STAFF_PX = 49.0;
@@ -175,7 +178,7 @@
     return audioCtx;
   }
 
-  function playTone(midi, sec = 0.28) {
+  function playTone(midi, sec = 0.28, out = null) {
     if (midi === null || midi === undefined) return;
     const ctx = getAudioCtx();
     if (!ctx) return;
@@ -186,7 +189,7 @@
     const sound = SOUND_PRESETS.includes(state.sound) ? state.sound : 'piano';
 
     const master = ctx.createGain();
-    master.connect(ctx.destination);
+    master.connect(out || ctx.destination);
 
     if (sound === 'guitar') {
       const lpf = ctx.createBiquadFilter();
@@ -926,15 +929,16 @@
   }
   function loadSavedState() {
     try {
-      // One-time migration from legacy v0.1 keys without touching other keys
+      // One-time migration from legacy v0.1 keys without touching other keys (μόνο για το προεπιλεγμένο πρόθεμα)
       const legacyPrefix = ['noto', 'grafos'].join('');
-      if (localStorage.getItem(LS_ABC) === null) {
+      const isDefaultPrefix = STORAGE_PREFIX === DEFAULT_STORAGE_PREFIX;
+      if (isDefaultPrefix && localStorage.getItem(LS_ABC) === null) {
         const legacyAbc = localStorage.getItem(`${legacyPrefix}.abc`);
         if (typeof legacyAbc === 'string' && legacyAbc.length > 0) {
           localStorage.setItem(LS_ABC, legacyAbc);
         }
       }
-      if (localStorage.getItem(LS_SETTINGS) === null) {
+      if (isDefaultPrefix && localStorage.getItem(LS_SETTINGS) === null) {
         const legacySet = localStorage.getItem(`${legacyPrefix}.settings`);
         if (typeof legacySet === 'string' && legacySet.length > 0) {
           localStorage.setItem(LS_SETTINGS, legacySet);
@@ -2136,7 +2140,19 @@
   }
 
   // --- Playback using ABCJS setUpAudio({ chordsOff: true }) ---
+  let playbackBus = null; // όλες οι νότες της αναπαραγωγής περνούν από εδώ, για να σωπαίνουν μαζί
+  function silencePlaybackBus() {
+    if (!playbackBus) return;
+    const bus = playbackBus;
+    playbackBus = null;
+    const now = bus.context.currentTime;
+    bus.gain.setValueAtTime(1, now);
+    bus.gain.linearRampToValueAtTime(0, now + 0.03);
+    setTimeout(() => bus.disconnect(), 200);
+  }
+
   function stopPlayback() {
+    silencePlaybackBus();
     state.playingTimers.forEach(t => clearTimeout(t));
     state.playingTimers = [];
     state.playingStartChar = -1;
@@ -2177,6 +2193,12 @@
     if (events.length === 0) return;
 
     document.getElementById('btn-stop').disabled = false;
+    const audioCtx = getAudioCtx();
+    if (audioCtx) {
+      playbackBus = audioCtx.createGain();
+      playbackBus.connect(audioCtx.destination);
+    }
+    const bus = playbackBus;
     let maxEndMs = 0;
 
     events.forEach(ev => {
@@ -2188,7 +2210,7 @@
           state.playingStartChar = ev.startChar;
           renderSelectionAndCursor();
         }
-        playTone(ev.pitch, durSec);
+        playTone(ev.pitch, durSec, bus);
       }, atMs));
     });
 
@@ -2198,6 +2220,27 @@
   window.__getAudioSchedule = function () { return state.audioSchedule; };
   window.__getLastPlaybackEvents = function () { return state.lastPlaybackEvents; };
   window.__getAbcText = function () { return state.abcText; };
+
+  // Επίσημη διεπαφή για σελίδα που φιλοξενεί τον editor.
+  // loadText: νέα αφετηρία. Το κείμενο φορτώνεται, το ιστορικό αρχίζει από αυτό (η αναίρεση δεν γυρίζει στο προηγούμενο
+  // κομμάτι) και δεν εμφανίζεται ερώτηση. Επιστρέφει false, χωρίς καμία αλλαγή, αν δεν δοθεί κείμενο.
+  window.AbcEditor = Object.freeze({
+    loadText(text) {
+      if (typeof text !== 'string' || text.trim() === '') return false;
+      clearTimeout(textSyncTimer);
+      textSyncTimer = null;
+      stopPlayback();
+      closeModal();
+      closePopovers();
+      state.pickupWhole = 0;
+      state.tripletRemaining = 0;
+      state.tripletSlotChars = [];
+      state.history = [];
+      state.historyPos = -1;
+      loadCleanTune(text);
+      return true;
+    }
+  });
 
   // --- Modals (XSS-Safe) ---
   function openModal(html) {
@@ -2291,8 +2334,8 @@
     const r = M.parseCustomMeter(document.getElementById('inp-meter-beats').value, document.getElementById('sel-meter-den').value);
     if (!r.ok) return;
     closeModal();
-    if (state.analysis && state.analysis.hdr.meter === r.abc) return;
     flushPendingTextSync();
+    if (state.analysis && state.analysis.hdr.meter === r.abc) return;
     dismissKeyBanner();
     applyTextMutation(M.updateHeaderInAbc(state.abcText, 'meter', r.abc));
   }
