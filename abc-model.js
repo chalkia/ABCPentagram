@@ -7,6 +7,13 @@
 }(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
+  // Μεταφράσεις μηνυμάτων (i18n.js). Χωρίς αυτό, μένουν τα ελληνικά
+  const root = typeof self !== 'undefined' ? self : (typeof globalThis !== 'undefined' ? globalThis : {});
+  function T(text, params) {
+    if (root.AbcI18n) return root.AbcI18n.t(text, params);
+    return String(text).replace(/\{(\w+)\}/g, (m, k) => (params && k in params ? params[k] : m));
+  }
+
   const LETTERS = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
   const LETTER_SEMIS = [0, 2, 4, 5, 7, 9, 11];
 
@@ -61,12 +68,12 @@
     let den = parseInt(denText, 10);
     const slash = /^([^/]+)\/(\d+)$/.exec(t);
     if (slash) { t = slash[1]; den = parseInt(slash[2], 10); }
-    if (!t) return { ok: false, error: 'Γράψε πόσους χτύπους έχει το μέτρο.' };
-    if (!/^\d{1,2}(\+\d{1,2})*$/.test(t)) return { ok: false, error: 'Γράψε αριθμό, π.χ. 11, ή ομάδες, π.χ. 3+2+2.' };
+    if (!t) return { ok: false, error: T('Γράψε πόσους χτύπους έχει το μέτρο.') };
+    if (!/^\d{1,2}(\+\d{1,2})*$/.test(t)) return { ok: false, error: T('Γράψε αριθμό, π.χ. 11, ή ομάδες, π.χ. 3+2+2.') };
     const parts = t.split('+').map(x => parseInt(x, 10));
     const beats = sumBeats(t);
-    if (parts.some(x => x < 1) || beats > 32 || parts.length > 8) return { ok: false, error: 'Οι χτύποι είναι από 1 ως 32, σε 8 ομάδες το πολύ.' };
-    if (![1, 2, 4, 8, 16, 32].includes(den)) return { ok: false, error: 'Η αξία είναι 1, 2, 4, 8, 16 ή 32.' };
+    if (parts.some(x => x < 1) || beats > 32 || parts.length > 8) return { ok: false, error: T('Οι χτύποι είναι από 1 ως 32, σε 8 ομάδες το πολύ.') };
+    if (![1, 2, 4, 8, 16, 32].includes(den)) return { ok: false, error: T('Η αξία είναι 1, 2, 4, 8, 16 ή 32.') };
     return { ok: true, abc: `${parts.join('+')}/${den}`, beats, den };
   }
 
@@ -223,7 +230,7 @@
       return {
         index: i,
         x: xm ? xm[1].trim() : String(i + 1),
-        title: tm ? tm[1].trim() : `Κομμάτι ${i + 1}`,
+        title: tm ? tm[1].trim() : T('Κομμάτι {n}', { n: i + 1 }),
         raw
       };
     });
@@ -243,11 +250,11 @@
 
     let elMsg = msg;
     let isError = false;
-    if (/Expected ']'/i.test(msg)) { elMsg = 'Λείπει "]" στο τέλος συγχορδίας ή εντολής'; isError = true; }
-    else if (/Expected '"'/i.test(msg)) { elMsg = 'Λείπει εισαγωγικό (")'; isError = true; }
-    else if (/Unknown character/i.test(msg)) { elMsg = 'Άγνωστος χαρακτήρας στο κείμενο ABC'; isError = true; }
-    else if (/No K: header/i.test(msg)) { elMsg = 'Λείπει η κεφαλίδα τονικότητας (K:)'; isError = true; }
-    else if (/Unterminated/i.test(msg)) { elMsg = 'Μη κλεισμένο σύμβολο'; isError = true; }
+    if (/Expected ']'/i.test(msg)) { elMsg = T('Λείπει "]" στο τέλος συγχορδίας ή εντολής'); isError = true; }
+    else if (/Expected '"'/i.test(msg)) { elMsg = T('Λείπει εισαγωγικό (")'); isError = true; }
+    else if (/Unknown character/i.test(msg)) { elMsg = T('Άγνωστος χαρακτήρας στο κείμενο ABC'); isError = true; }
+    else if (/No K: header/i.test(msg)) { elMsg = T('Λείπει η κεφαλίδα τονικότητας (K:)'); isError = true; }
+    else if (/Unterminated/i.test(msg)) { elMsg = T('Μη κλεισμένο σύμβολο'); isError = true; }
 
     return { line, message: elMsg, isError };
   }
@@ -385,7 +392,7 @@
 
   function extractHeaderInfo(abcText) {
     const lines = String(abcText || '').split('\n');
-    let title = 'Νέα Παρτιτούρα';
+    let title = T('Νέα Παρτιτούρα');
     let titleLineIdx = -1;
     let composer = '';
     let composerLineIdx = -1;
@@ -441,7 +448,7 @@
     const errors = [];
     const warnings = [];
     if (!tune) {
-      errors.push({ line: 1, message: 'Αδυναμία ανάγνωσης ABC', isError: true });
+      errors.push({ line: 1, message: T('Αδυναμία ανάγνωσης ABC'), isError: true });
       return { tune: null, hdr, staffMode: 'treble', notes: [], bars: [], voicesMeta: [], unevenBars: [], errors, warnings };
     }
 
@@ -814,7 +821,7 @@
     const replacements = edits.filter(e => e.start < e.end).sort((a, b) => a.start - b.start);
     for (let i = 1; i < replacements.length; i++) {
       if (replacements[i].start < replacements[i - 1].end) {
-        return { ok: false, abcText, message: 'Επικαλυπτόμενες αλλαγές στο κείμενο.' };
+        return { ok: false, abcText, message: T('Επικαλυπτόμενες αλλαγές στο κείμενο.') };
       }
     }
     const sorted = [...edits].sort((a, b) => {
@@ -1024,7 +1031,7 @@
 
   function insertNoteInAbc(abcText, analysis, opts, ABCJS) {
     if (!analysis || !analysis.tune) {
-      return { ok: false, abcText, message: 'Δεν βρέθηκε ασφαλές σημείο εισαγωγής (σφάλμα σύνταξης ABC).' };
+      return { ok: false, abcText, message: T('Δεν βρέθηκε ασφαλές σημείο εισαγωγής (σφάλμα σύνταξης ABC).') };
     }
 
     const voiceIdx = opts.voiceIdx || 0;
@@ -1041,7 +1048,7 @@
       const parsed = parseNoteSlice(ph.rawSlice);
       const durWhole = (opts.durWhole || 0.25) * (opts.dotted ? 1.5 : 1);
       const lenStr = wholeToAbcLen(durWhole, ph.unitWhole);
-      if (lenStr === null) return { ok: false, abcText, message: 'Η διάρκεια δεν μπορεί να γραφτεί στο ABC.' };
+      if (lenStr === null) return { ok: false, abcText, message: T('Η διάρκεια δεν μπορεί να γραφτεί στο ABC.') };
 
       if (opts.midi === null || opts.midi === undefined) {
         parsed.core = 'z';
@@ -1094,14 +1101,14 @@
     if (typeof opts.cursorNoteIdx === 'number' && opts.cursorNoteIdx >= 0 && opts.cursorNoteIdx < analysis.notes.length) {
       refNote = analysis.notes[opts.cursorNoteIdx];
       if (opts.insertMode === 'before') {
-        if (refNote.inTuplet) return { ok: false, abcText, message: 'Δεν μπαίνει νέα νότα μέσα σε ομάδα (π.χ. τρίηχο).' };
+        if (refNote.inTuplet) return { ok: false, abcText, message: T('Δεν μπαίνει νέα νότα μέσα σε ομάδα (π.χ. τρίηχο).') };
         insertPos = refNote.startChar;
         targetBarIdx = refNote.barIdx;
         afterNoteIdx = refNote.idx;
         atEnd = false;
       } else {
         if (refNote.inTuplet && opts.cursorNoteIdx + 1 < analysis.notes.length && analysis.notes[opts.cursorNoteIdx + 1].inTuplet) {
-          return { ok: false, abcText, message: 'Δεν μπαίνει νέα νότα μέσα σε ομάδα (π.χ. τρίηχο).' };
+          return { ok: false, abcText, message: T('Δεν μπαίνει νέα νότα μέσα σε ομάδα (π.χ. τρίηχο).') };
         }
         const isLastVoiceNote = voiceNotes.length > 0 && refNote.idx === voiceNotes[voiceNotes.length - 1].idx;
         if (isLastVoiceNote) {
@@ -1138,7 +1145,7 @@
     const unitWhole = refNote ? refNote.unitWhole : vMeta.unitWhole;
 
     const lenCheck = wholeToAbcLen(durWhole, unitWhole);
-    if (lenCheck === null) return { ok: false, abcText, message: 'Η διάρκεια δεν μπορεί να γραφτεί στο ABC.' };
+    if (lenCheck === null) return { ok: false, abcText, message: T('Η διάρκεια δεν μπορεί να γραφτεί στο ABC.') };
 
     const pickupWhole = opts.pickupWhole || 0;
     const curBarObj = analysis.bars.find(b => b.voiceIdx === voiceIdx && b.barIdx === targetBarIdx);
@@ -1306,7 +1313,7 @@
     let n = analysis.notes[noteIdx];
     if (!n) return { ok: false, abcText };
     if (n.inTuplet) {
-      return { ok: false, abcText, message: 'Δεν αλλάζει η διάρκεια μεμονωμένης νότας μέσα σε ομάδα (π.χ. τρίηχο).' };
+      return { ok: false, abcText, message: T('Δεν αλλάζει η διάρκεια μεμονωμένης νότας μέσα σε ομάδα (π.χ. τρίηχο).') };
     }
     if (ABCJS) {
       const exp = expandBrokenRhythmIfNeeded(abcText, ABCJS, noteIdx);
@@ -1314,7 +1321,7 @@
     }
     const parsed = parseNoteSlice(n.rawSlice);
     const lenStr = wholeToAbcLen(newDurWhole, n.unitWhole);
-    if (lenStr === null) return { ok: false, abcText, message: 'Η διάρκεια δεν μπορεί να γραφτεί στο ABC.' };
+    if (lenStr === null) return { ok: false, abcText, message: T('Η διάρκεια δεν μπορεί να γραφτεί στο ABC.') };
     parsed.len = lenStr;
     parsed.broken = '';
     return applyEdits(abcText, [{ start: n.startChar, end: n.endChar, text: rebuildNoteSlice(parsed) }]);
@@ -1541,7 +1548,7 @@
         const s1Parts = splitValidWholeDurs(space, n.unitWhole);
         const s2Parts = splitValidWholeDurs(rem, n.unitWhole);
         if (!s1Parts || !s2Parts) {
-          return { ok: false, abcText, message: 'Η διάρκεια δεν μπορεί να γραφτεί στο ABC.' };
+          return { ok: false, abcText, message: T('Η διάρκεια δεν μπορεί να γραφτεί στο ABC.') };
         }
         const p = parseNoteSlice(n.rawSlice);
         const core1 = formatPitchesForBar(n, p, barAcc);
@@ -1557,12 +1564,12 @@
         barWhole = rem % meterWhole;
         if (Math.abs(barWhole - meterWhole) < 0.002) { barWhole = 0; newBarIdx++; barAcc = {}; }
       } else {
-        return { ok: false, abcText, message: 'Μη ασφαλές μοίρασμα μέτρου πάνω σε ομάδα ή συγχορδία.' };
+        return { ok: false, abcText, message: T('Μη ασφαλές μοίρασμα μέτρου πάνω σε ομάδα ή συγχορδία.') };
       }
     }
 
     const res = applyEdits(abcText, edits);
-    if (!res.ok) return { ok: false, abcText, message: 'Αδυναμία μοιράσματος μέτρων.' };
+    if (!res.ok) return { ok: false, abcText, message: T('Αδυναμία μοιράσματος μέτρων.') };
 
     // A4.9: Re-align | inside w: lines to match new bar boundaries
     const outLines = res.abcText.split('\n');
@@ -2098,52 +2105,52 @@
 
   function validateJoinNotesSelection(abcText, analysis, noteIndices) {
     if (!analysis || !Array.isArray(noteIndices)) {
-      return { ok: false, reason: 'Επίλεξε 2 ή περισσότερες συνεχόμενες νότες' };
+      return { ok: false, reason: T('Επίλεξε 2 ή περισσότερες συνεχόμενες νότες') };
     }
     const sorted = [...new Set(noteIndices)].filter(i => i >= 0 && i < analysis.notes.length).sort((a, b) => a - b);
     if (sorted.length < 2) {
-      return { ok: false, reason: 'Επίλεξε 2 ή περισσότερες συνεχόμενες νότες' };
+      return { ok: false, reason: T('Επίλεξε 2 ή περισσότερες συνεχόμενες νότες') };
     }
     const notes = sorted.map(i => analysis.notes[i]);
     const vIdx = notes[0].voiceIdx;
     if (notes.some(n => n.voiceIdx !== vIdx)) {
-      return { ok: false, reason: 'Οι νότες πρέπει να είναι στο ίδιο χέρι' };
+      return { ok: false, reason: T('Οι νότες πρέπει να είναι στο ίδιο χέρι') };
     }
     const vNotes = analysis.notes.filter(n => n.voiceIdx === vIdx);
     const startVPos = vNotes.findIndex(n => n.idx === sorted[0]);
     if (startVPos < 0 || startVPos + sorted.length > vNotes.length) {
-      return { ok: false, reason: 'Οι νότες πρέπει να είναι συνεχόμενες' };
+      return { ok: false, reason: T('Οι νότες πρέπει να είναι συνεχόμενες') };
     }
     for (let k = 0; k < sorted.length; k++) {
       if (vNotes[startVPos + k].idx !== sorted[k]) {
-        return { ok: false, reason: 'Οι νότες πρέπει να είναι συνεχόμενες' };
+        return { ok: false, reason: T('Οι νότες πρέπει να είναι συνεχόμενες') };
       }
     }
     if (notes.some(n => n.isRest || !n.pitches || n.pitches.length === 0)) {
-      return { ok: false, reason: 'Δεν γίνεται ένωση όταν υπάρχει παύση' };
+      return { ok: false, reason: T('Δεν γίνεται ένωση όταν υπάρχει παύση') };
     }
     const first = notes[0];
     const last = notes[notes.length - 1];
     if (notes.some(n => n.barIdx !== first.barIdx || n.keyStr !== first.keyStr || n.clef !== first.clef || n.unitWhole !== first.unitWhole)) {
-      return { ok: false, reason: 'Δεν γίνεται ένωση πάνω από διαστολή ή αλλαγή μέτρου/τόνου' };
+      return { ok: false, reason: T('Δεν γίνεται ένωση πάνω από διαστολή ή αλλαγή μέτρου/τόνου') };
     }
     for (let k = 0; k < notes.length - 1; k++) {
       const between = abcText.slice(notes[k].endChar, notes[k + 1].startChar);
       if (/[|:]|\[[MKLV]\s*:/.test(between)) {
-        return { ok: false, reason: 'Δεν γίνεται ένωση πάνω από διαστολή ή αλλαγή μέτρου/τόνου' };
+        return { ok: false, reason: T('Δεν γίνεται ένωση πάνω από διαστολή ή αλλαγή μέτρου/τόνου') };
       }
     }
     if (notes.some(n => n.inTuplet)) {
-      return { ok: false, reason: 'Δεν γίνεται ένωση σε τρίηχο' };
+      return { ok: false, reason: T('Δεν γίνεται ένωση σε τρίηχο') };
     }
     if (notes.some(n => n.hasBrokenRhythm || /[<>]/.test(n.rawSlice))) {
-      return { ok: false, reason: 'Δεν γίνεται ένωση σε ρυθμό > ή <' };
+      return { ok: false, reason: T('Δεν γίνεται ένωση σε ρυθμό > ή <') };
     }
     if (notes.some(n => /-\s*$/.test(n.rawSlice) || n.pitches.some(p => p.startTie || p.endTie))) {
-      return { ok: false, reason: 'Δεν γίνεται ένωση σε δεμένη νότα (σύζευξη)' };
+      return { ok: false, reason: T('Δεν γίνεται ένωση σε δεμένη νότα (σύζευξη)') };
     }
     if (notes.some(n => /\{/.test(n.rawSlice))) {
-      return { ok: false, reason: 'Δεν γίνεται ένωση σε αποτζιατούρα' };
+      return { ok: false, reason: T('Δεν γίνεται ένωση σε αποτζιατούρα') };
     }
     const byMidi = new Map();
     notes.forEach(n => {
@@ -2153,10 +2160,10 @@
     });
     const uniquePitches = [...byMidi.values()].sort((a, b) => a.midi - b.midi);
     if (uniquePitches.length < 2) {
-      return { ok: false, reason: 'Χρειάζονται τουλάχιστον 2 διαφορετικά ύψη' };
+      return { ok: false, reason: T('Χρειάζονται τουλάχιστον 2 διαφορετικά ύψη') };
     }
     if (uniquePitches.length > 6) {
-      return { ok: false, reason: 'Έως 6 διαφορετικά ύψη ανά συγχορδία' };
+      return { ok: false, reason: T('Έως 6 διαφορετικά ύψη ανά συγχορδία') };
     }
     return { ok: true, notes, uniquePitches };
   }
@@ -2305,14 +2312,14 @@
 
   function validateSplitChordNote(note) {
     if (!note || note.isRest || !note.isChord || !note.pitches || note.pitches.length < 2) {
-      return { ok: false, reason: 'Επίλεξε ένα ακόρντο για χωρισμό' };
+      return { ok: false, reason: T('Επίλεξε ένα ακόρντο για χωρισμό') };
     }
-    if (note.inTuplet) return { ok: false, reason: 'Δεν γίνεται χωρισμός σε τρίηχο' };
-    if (note.hasBrokenRhythm || /[<>]/.test(note.rawSlice)) return { ok: false, reason: 'Δεν γίνεται χωρισμός σε ρυθμό > ή <' };
+    if (note.inTuplet) return { ok: false, reason: T('Δεν γίνεται χωρισμός σε τρίηχο') };
+    if (note.hasBrokenRhythm || /[<>]/.test(note.rawSlice)) return { ok: false, reason: T('Δεν γίνεται χωρισμός σε ρυθμό > ή <') };
     if (/-\s*$/.test(note.rawSlice) || note.pitches.some(p => p.startTie || p.endTie)) {
-      return { ok: false, reason: 'Δεν γίνεται χωρισμός σε δεμένο ακόρντο (σύζευξη)' };
+      return { ok: false, reason: T('Δεν γίνεται χωρισμός σε δεμένο ακόρντο (σύζευξη)') };
     }
-    if (/\{/.test(note.rawSlice)) return { ok: false, reason: 'Δεν γίνεται χωρισμός σε αποτζιατούρα' };
+    if (/\{/.test(note.rawSlice)) return { ok: false, reason: T('Δεν γίνεται χωρισμός σε αποτζιατούρα') };
     return { ok: true };
   }
 

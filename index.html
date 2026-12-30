@@ -94,6 +94,13 @@
       <div class="menu-wrap mob-hide">
         <button id="btn-menu-settings" class="menu-btn" type="button" data-menu="menu-settings">Ρυθμίσεις ▾</button>
         <div id="menu-settings" class="menu-popover menu-drop">
+          <div class="menu-row" id="settings-lang-row">
+            <span>Γλώσσα</span>
+            <div class="seg-switch" id="settings-lang-seg" translate="no">
+              <button type="button" data-lang="el" lang="el">Ελληνικά</button>
+              <button type="button" data-lang="en" lang="en">English</button>
+            </div>
+          </div>
           <div class="menu-row">
             <span>Ονόματα νοτών</span>
             <div class="seg-switch" id="settings-solfege-seg">
@@ -165,6 +172,13 @@
           <div class="menu-sep"></div>
           <button id="btn-play-cursor-mob" class="menu-item" type="button"><span class="mi-main"><svg class="fa-ico" aria-hidden="true"><use href="#fa-forward-step"></use></svg><span>Αναπαραγωγή από εδώ</span></span></button>
           <div class="menu-sep"></div>
+          <div class="menu-row" id="mob-lang-row">
+            <span>Γλώσσα</span>
+            <div class="seg-switch" id="mob-lang-seg" translate="no">
+              <button type="button" data-lang="el" lang="el">Ελληνικά</button>
+              <button type="button" data-lang="en" lang="en">English</button>
+            </div>
+          </div>
           <div class="menu-row">
             <span>Νότες</span>
             <div class="seg-switch" id="mob-solfege-seg">
@@ -248,7 +262,7 @@
     <div class="score-col">
       <div class="score-meta-bar" aria-label="Σταθερά παρτιτούρας">
         <div class="score-title-row">
-          <input id="inp-title" class="score-title-inp" value="Παράδειγμα 2/4" placeholder="Τίτλος παρτιτούρας" aria-label="Τίτλος">
+          <input id="inp-title" class="score-title-inp" placeholder="Τίτλος παρτιτούρας" aria-label="Τίτλος">
           <input id="inp-composer" class="score-composer-inp" value="" placeholder="Συνθέτης (προαιρετικό)" aria-label="Συνθέτης">
         </div>
         <div class="meta-chips">
@@ -336,7 +350,7 @@
               <option value="baglamas">Μπαγλαμάς</option>
             </select>
           </label>
-          <div class="meta-chip zoom-chip" role="group" aria-label="Μεγέθυνση παρτιτούρας">
+          <div class="meta-chip zoom-chip" role="group" aria-label="Μεγέθυνση">
             <button id="btn-zoom-out" class="zoom-btn" type="button" title="Σμίκρυνση παρτιτούρας" aria-label="Σμίκρυνση παρτιτούρας"><svg class="fa-ico" aria-hidden="true"><use href="#fa-magnifying-glass-minus"></use></svg></button>
             <button id="btn-zoom-reset" class="zoom-val" type="button" title="Επαναφορά στο 100%" aria-label="Επαναφορά μεγέθυνσης στο 100%">100%</button>
             <button id="btn-zoom-in" class="zoom-btn" type="button" title="Μεγέθυνση παρτιτούρας" aria-label="Μεγέθυνση παρτιτούρας"><svg class="fa-ico" aria-hidden="true"><use href="#fa-magnifying-glass-plus"></use></svg></button>
@@ -424,7 +438,10 @@
         <div id="abc-diagnostics" class="abc-diagnostics"></div>
         <div class="abc-editor-box">
           <pre id="abc-line-numbers" class="abc-line-numbers" aria-hidden="true">1</pre>
-          <textarea id="abc-text-editor" class="abc-text-editor" spellcheck="false" aria-label="Τερματικό ABC"></textarea>
+          <div class="abc-editor-stack">
+            <pre id="abc-sel-layer" class="abc-sel-layer" aria-hidden="true"></pre>
+            <textarea id="abc-text-editor" class="abc-text-editor" spellcheck="false" aria-label="Τερματικό ABC"></textarea>
+          </div>
         </div>
       </div>
     </section>
@@ -487,6 +504,7 @@
   </div>
 
   <script src="config.js"></script>
+  <script src="i18n.js"></script>
   <script src="libs/abcjs-basic-min.js"></script>
   <script src="abc-model.js"></script>
   <script src="mxl-import.js"></script>

@@ -5,6 +5,17 @@
   const CFG = window.APP_CONFIG || {};
   const APP_NAME = CFG.APP_NAME || 'AbcPentagram';
   const APP_TAGLINE = CFG.APP_TAGLINE || 'Γράψε παρτιτούρα απλά';
+  // Μεταφράσεις: τα ελληνικά κείμενα είναι τα κλειδιά, τα αγγλικά στο i18n.js. T(ελληνικό κείμενο, τιμές)
+  // Αν μια σελίδα δεν φορτώνει το i18n.js, ο editor ανοίγει κανονικά στα ελληνικά
+  const I18N = window.AbcI18n || {
+    t: (text, params) => String(text).replace(/\{(\w+)\}/g, (m, k) => (params && k in params ? String(params[k]) : m)),
+    getLang: () => 'el',
+    setLang: () => 'el',
+    isLang: v => v === 'el',
+    getBrowserLang: () => 'el',
+    applyStatic: () => {}
+  };
+  const T = I18N.t;
   const APP_VERSION = CFG.APP_VERSION || '0.1';
   const COPYRIGHT_HOLDER = String(CFG.COPYRIGHT_HOLDER || '').trim();
   const FEEDBACK_FORM_URL = String(CFG.FEEDBACK_FORM_URL || '').trim();
@@ -23,6 +34,7 @@
   const MOBILE_BASE_STAFF_PX = 34.0;
   const SOUND_PRESETS = ['piano', 'guitar', 'bouzouki', 'violin', 'accordion'];
 
+  const solName = name => T(name, null, 'νότα'); // Ντο/Do. Οι σταθερές μένουν στα ελληνικά, η μετάφραση γίνεται στην εμφάνιση
   const NOTE_NAMES_EL = ['Ντο', 'Ντο♯', 'Ρε', 'Μι♭', 'Μι', 'Φα', 'Φα♯', 'Σολ', 'Σολ♯', 'Λα', 'Σι♭', 'Σι'];
   const NOTE_NAMES_EN = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'G#', 'A', 'Bb', 'B'];
   const NOTE_NAMES_EL_FLAT = ['Ντο', 'Ρε♭', 'Ρε', 'Μι♭', 'Μι', 'Φα', 'Σολ♭', 'Σολ', 'Λα♭', 'Λα', 'Σι♭', 'Σι'];
@@ -59,6 +71,8 @@
     baglamas: [{ instrument: 'guitar', tuning: ['D', 'A', 'd'], label: 'Μπαγλαμάς' }]
   };
 
+  function getTablature() { return TAB_PRESETS[state.tabPreset].map(t => ({ ...t, label: T(t.label) })); }
+
   const BUILTIN_EXAMPLES = {
     1: [
       'X:1',
@@ -93,7 +107,19 @@
     ].join('\n') + '\n'
   };
 
-  const DEFAULT_ABC = BUILTIN_EXAMPLES[1];
+  // Ο τίτλος των παραδειγμάτων ακολουθεί τη γλώσσα, η μουσική μένει ίδια
+  function localizeExample(abc) { return abc.replace(/^T:(.*)$/m, (_f, title) => `T:${T(title.trim())}`); }
+
+  // --- Γλώσσα ---
+  // Σειρά: APP_CONFIG.LANG → αποθηκευμένη ρύθμιση → γλώσσα του browser (el → ελληνικά, αλλιώς αγγλικά)
+  let savedLang; // μόνο όταν ο χρήστης τη διάλεξε από τις Ρυθμίσεις
+  try {
+    const s = JSON.parse(localStorage.getItem(LS_SETTINGS) || '{}');
+    if (s && I18N.isLang(s.lang)) savedLang = s.lang;
+  } catch (_) { /* κλειστό ή χαλασμένο localStorage */ }
+  I18N.setLang(I18N.isLang(CFG.LANG) ? CFG.LANG : (savedLang || I18N.getBrowserLang()));
+
+  const DEFAULT_ABC = localizeExample(BUILTIN_EXAMPLES[1]);
 
   const state = {
     abcText: DEFAULT_ABC,
@@ -111,7 +137,7 @@
     tripletRemaining: 0,
     tripletSlotChars: [],
     baseOctave: 3,
-    solfege: 'el',
+    solfege: I18N.getLang() === 'en' ? 'en' : 'el', // αρχική τιμή· μετά είναι ανεξάρτητη ρύθμιση
     sound: 'piano',
     theme: 'slate',
     clefChangeMode: 'notes', // 'notes' | 'positions'
@@ -333,6 +359,25 @@
     return { voiceIdx: target.voiceIdx, voiceNotePos: pos };
   }
 
+  // Οι ενέργειες ομάδας του μοντέλου δουλεύουν σε μία φωνή. Με επιλογή δύο φωνών (από το κείμενο) εφαρμόζονται
+  // μία φορά για κάθε φωνή, και το αποτέλεσμα είναι μία αλλαγή, άρα μία αναίρεση.
+  function applyPerVoice(list, fn) {
+    const refs = list.map(i => getVoiceNotePos(state.analysis, i)).filter(Boolean);
+    const voices = [...new Set(refs.map(r => r.voiceIdx))];
+    let text = state.abcText;
+    let analysis = state.analysis;
+    let res = { ok: false, abcText: text };
+    for (const v of voices) {
+      if (v !== voices[0]) analysis = M.analyzeAbc(text, ABCJS, { pickupWhole: state.pickupWhole });
+      const vNotes = analysis.notes.filter(n => n.voiceIdx === v);
+      const idxs = refs.filter(r => r.voiceIdx === v).map(r => vNotes[r.voiceNotePos]).filter(Boolean).map(n => n.idx);
+      res = fn(text, analysis, idxs);
+      if (!res.ok) return { ...res, abcText: state.abcText };
+      text = res.abcText;
+    }
+    return { ...res, abcText: text };
+  }
+
   function getLastInsertedNote(analysis = state.analysis) {
     const ref = state.lastInsertedRef;
     if (!ref || !analysis || !Array.isArray(analysis.notes)) return null;
@@ -459,6 +504,7 @@
       renderSelectionAndCursor();
     }
     updateUndoButtons();
+    syncEditorSelectionToScore();
   }
 
   function doUndo() {
@@ -531,9 +577,9 @@
     const txt = document.getElementById('mxl-info-text');
     if (!el || !txt) return;
     let msg = '';
-    if (meta.drums) msg = 'Τα κρουστά δεν ακούγονται σωστά.';
-    else if (meta.diff === -1) msg = 'Το αρχείο άνοιξε, αλλά δεν μπόρεσα να ελέγξω τις νότες.';
-    else if (meta.diff > 0) msg = `Το αρχείο άνοιξε. Από τις ${meta.total} νότες, ${meta.diff} ίσως διαφέρουν από το αρχικό.`;
+    if (meta.drums) msg = T('Τα κρουστά δεν ακούγονται σωστά.');
+    else if (meta.diff === -1) msg = T('Το αρχείο άνοιξε, αλλά δεν μπόρεσα να ελέγξω τις νότες.');
+    else if (meta.diff > 0) msg = T('Το αρχείο άνοιξε. Από τις {total} νότες, {diff} ίσως διαφέρουν από το αρχικό.', meta);
     if (!msg) return;
     txt.textContent = msg;
     el.classList.add('is-visible');
@@ -572,7 +618,7 @@
     const kVal = (hdr.initialKeyStr !== undefined
       ? hdr.initialKeyStr
       : (state.analysis.voicesMeta[0] && (state.analysis.voicesMeta[0].initialKeyStr !== undefined ? state.analysis.voicesMeta[0].initialKeyStr : state.analysis.voicesMeta[0].keyStr))) ?? 'C';
-    ensureSelectOption('sel-key', kVal, kVal || 'Χωρίς τόνο');
+    ensureSelectOption('sel-key', kVal, kVal || T('Χωρίς τόνο'));
     document.getElementById('sel-key').value = kVal;
 
     const sm = state.analysis.staffMode || 'treble';
@@ -589,7 +635,7 @@
   }
 
   function formatMidiName(midi) {
-    if (midi === null || midi === undefined) return 'Παύση';
+    if (midi === null || midi === undefined) return T('Παύση');
     const pc = ((midi % 12) + 12) % 12;
     const oct = Math.floor(midi / 12) - 1;
     const vm = getActiveVoiceMeta();
@@ -597,7 +643,7 @@
     const names = state.solfege === 'el'
       ? (useFlat ? NOTE_NAMES_EL_FLAT : NOTE_NAMES_EL)
       : (useFlat ? NOTE_NAMES_EN_FLAT : NOTE_NAMES_EN);
-    return `${names[pc]}${oct}`;
+    return `${state.solfege === 'el' ? solName(names[pc]) : names[pc]}${oct}`;
   }
 
   function formatPitchSingle(p) {
@@ -606,14 +652,14 @@
     const letter = M.LETTERS[li];
     const natMidi = (oct + 1) * 12 + M.LETTER_SEMIS[li];
     const diff = p.midi - natMidi;
-    const baseEl = ['Ντο', 'Ρε', 'Μι', 'Φα', 'Σολ', 'Λα', 'Σι'][li];
+    const baseEl = solName(WHITE_NAMES_EL[li]);
     const base = state.solfege === 'el' ? baseEl : letter;
     const accSym = diff === 1 ? '♯' : (diff === -1 ? '♭' : '');
     return `${base}${accSym}${oct}`;
   }
 
   function formatNoteObjName(n) {
-    if (!n || n.isRest || !n.pitches.length) return 'Παύση';
+    if (!n || n.isRest || !n.pitches.length) return T('Παύση');
     if (n.isChord && n.pitches.length > 1) {
       const byMidi = new Map();
       n.pitches.forEach(p => { if (!byMidi.has(p.midi)) byMidi.set(p.midi, p); });
@@ -632,6 +678,7 @@
     for (let i = 1; i <= count; i++) out += (i > 1 ? '\n' : '') + i;
     lnEl.textContent = out;
     lnEl.scrollTop = ed.scrollTop;
+    renderEditorSelLayer();
   }
 
   // --- Draggable Full-Range Piano (C1–B6) ---
@@ -677,7 +724,7 @@
     const lastFull = Math.max(firstFull, Math.min(41, Math.floor((sc.scrollLeft + sc.clientWidth + 1) / kw) - 1));
     const startOct = 1 + Math.floor(firstFull / 7);
     const endOct = 1 + Math.floor(lastFull / 7);
-    const names = state.solfege === 'el' ? WHITE_NAMES_EL : WHITE_NAMES_EN;
+    const names = state.solfege === 'el' ? WHITE_NAMES_EL.map(solName) : WHITE_NAMES_EN;
     state.baseOctave = Math.max(1, Math.min(5, startOct));
     lbl.textContent = `${names[firstFull % 7]}${startOct} – ${names[lastFull % 7]}${endOct}`;
   }
@@ -798,8 +845,9 @@
       return;
     }
 
-    if (pianoBuiltForSolfege !== state.solfege) {
-      pianoBuiltForSolfege = state.solfege;
+    const pianoNames = `${state.solfege}/${I18N.getLang()}`;
+    if (pianoBuiltForSolfege !== pianoNames) {
+      pianoBuiltForSolfege = pianoNames;
       const whitesEl = document.getElementById('piano-whites');
       const blacksEl = document.getElementById('piano-blacks');
       const whiteOffsets = [0, 2, 4, 5, 7, 9, 11];
@@ -807,7 +855,7 @@
         { pos: 1, semi: 1 }, { pos: 2, semi: 3 },
         { pos: 4, semi: 6 }, { pos: 5, semi: 8 }, { pos: 6, semi: 10 }
       ];
-      const cName = state.solfege === 'el' ? 'Ντο' : 'C';
+      const cName = state.solfege === 'el' ? solName('Ντο') : 'C';
       let whitesHtml = '';
       let blacksHtml = '';
       const totalOcts = 6; // C1..B6
@@ -940,6 +988,7 @@
       localStorage.setItem(LS_SETTINGS, JSON.stringify({
         theme: state.theme,
         solfege: state.solfege,
+        lang: savedLang, // undefined → δεν γράφεται
         sound: state.sound,
         tabPreset: state.tabPreset,
         baseOctave: state.baseOctave,
@@ -1365,7 +1414,7 @@
     const blankBanner = document.getElementById('blank-line-banner');
     if (blankBanner) {
       if (blankLineNum > 0) {
-        document.getElementById('blank-line-text').textContent = `Υπάρχει κενή γραμμή στη γραμμή ${blankLineNum} — στο ABC η κενή γραμμή τερματίζει το κομμάτι.`;
+        document.getElementById('blank-line-text').textContent = T('Υπάρχει κενή γραμμή στη γραμμή {n} — στο ABC η κενή γραμμή τερματίζει το κομμάτι.', { n: blankLineNum });
         blankBanner.classList.add('is-visible');
       } else {
         blankBanner.classList.remove('is-visible');
@@ -1378,12 +1427,12 @@
         state.audioSchedule = state.analysis && state.analysis.tune ? M.getAudioSchedule(state.analysis.tune) : [];
       } catch (err) {
         console.error('[AbcPentagram] analyzeAbc error:', err);
-        showWarnBanner('Σφάλμα ανάλυσης ABC — το κείμενό σου έμεινε ακέραιο. Δες τη γραμμή διαγνωστικών.');
+        showWarnBanner(T('Σφάλμα ανάλυσης ABC — το κείμενό σου έμεινε ακέραιο. Δες τη γραμμή διαγνωστικών.'));
         state.analysis = {
           tune: null,
-          hdr: { title: 'Παρτιτούρα', composer: '', meter: '4/4', unitWhole: 0.125, tempoBpm: 105, keyLine: 'C' },
+          hdr: { title: T('Παρτιτούρα'), composer: '', meter: '4/4', unitWhole: 0.125, tempoBpm: 105, keyLine: 'C' },
           staffMode: 'treble', notes: [], bars: [], voicesMeta: [], unevenBars: [],
-          errors: [{ line: 1, message: 'Σφάλμα σύνταξης ABC: έλεγξε το κείμενο.', isError: true }],
+          errors: [{ line: 1, message: T('Σφάλμα σύνταξης ABC: έλεγξε το κείμενο.'), isError: true }],
           warnings: []
         };
         state.audioSchedule = [];
@@ -1404,8 +1453,8 @@
       const unsupported = vCount > 2 || hasMidTuneClef;
       staffSelEl.disabled = unsupported;
       staffSelEl.title = unsupported
-        ? 'Δεν υποστηρίζεται αλλαγή κλειδιού σε αρχείο με περισσότερες από 2 φωνές ή ενδιάμεση αλλαγή κλειδιού'
-        : 'Πεντάγραμμο / Κλειδί';
+        ? T('Δεν υποστηρίζεται αλλαγή κλειδιού σε αρχείο με περισσότερες από 2 φωνές ή ενδιάμεση αλλαγή κλειδιού')
+        : T('Πεντάγραμμο / Κλειδί');
     }
 
     const tripBtn = document.getElementById('btn-triplet');
@@ -1422,9 +1471,9 @@
       rebarDot.classList.toggle('is-err', hasErr);
       if (hasErr) {
         const nums = [...new Set(badBars.map(b => b.barIdx + 1))].join(', ');
-        rebarBtn.title = `Μέτρα με πρόβλημα ή χωρίς διαστολές: ${nums} — πάτα για χωρισμό σε μέτρα`;
+        rebarBtn.title = T('Μέτρα με πρόβλημα ή χωρίς διαστολές: {nums} — πάτα για χωρισμό σε μέτρα', { nums });
       } else {
-        rebarBtn.title = 'Όλα τα μέτρα είναι σωστά';
+        rebarBtn.title = T('Όλα τα μέτρα είναι σωστά');
       }
     }
 
@@ -1439,11 +1488,11 @@
     diagEl.textContent = '';
     if (state.analysis && state.analysis.errors.length > 0) {
       const d = state.analysis.errors[0];
-      diagEl.textContent = (d.line ? `Γραμμή ${d.line}: ` : '') + d.message;
+      diagEl.textContent = (d.line ? T('Γραμμή {n}: ', { n: d.line }) : '') + d.message;
       diagEl.classList.add('is-error');
     } else if (state.analysis && state.analysis.warnings.length > 0) {
       const d = state.analysis.warnings[0];
-      diagEl.textContent = (d.line ? `Γραμμή ${d.line}: ` : '') + d.message;
+      diagEl.textContent = (d.line ? T('Γραμμή {n}: ', { n: d.line }) : '') + d.message;
       diagEl.classList.add('is-warn');
     }
 
@@ -1495,7 +1544,7 @@
           const idx = state.analysis.notes.findIndex(n => n.startChar === abcelem.startChar);
           if (idx >= 0) {
             if (mouseEvent && mouseEvent.shiftKey) {
-              selectRangeToIndex(idx);
+              selectRangeToIndex(idx, { focus: true });
             } else {
               selectNoteByIndex(idx);
             }
@@ -1506,7 +1555,7 @@
         renderOpts.wrap = { minSpacing: 1.5, maxSpacing: 2.8, lastLineLimit: true };
       }
       if (useTab) {
-        renderOpts.tablature = TAB_PRESETS[state.tabPreset];
+        renderOpts.tablature = getTablature();
       }
       let renderOk = false;
       try {
@@ -1537,9 +1586,9 @@
         }
       } else {
         state.lastRenderError = true;
-        showWarnBanner('Σφάλμα σχεδίασης παρτιτούρας — το κείμενο ABC έμεινε ακέραιο.');
+        showWarnBanner(T('Σφάλμα σχεδίασης παρτιτούρας — το κείμενο ABC έμεινε ακέραιο.'));
         const paper = document.getElementById('abc-paper');
-        if (paper) paper.innerHTML = '<p style="padding:16px;color:#991b1b;font-weight:700;">Αδυναμία σχεδίασης παρτιτούρας — έλεγξε τον κώδικα ABC.</p>';
+        if (paper) paper.innerHTML = `<p style="padding:16px;color:#991b1b;font-weight:700;">${T('Αδυναμία σχεδίασης παρτιτούρας — έλεγξε τον κώδικα ABC.')}</p>`;
       }
     }
 
@@ -1596,11 +1645,11 @@
     if (playCursorBtn) {
       const lblSpan = playCursorBtn.querySelector('.hide-narrow-lbl');
       if (selList.length > 1) {
-        playCursorBtn.title = `Αναπαραγωγή επιλεγμένης περιοχής (${selList.length} νότες)`;
-        if (lblSpan) lblSpan.textContent = 'Επιλογή';
+        playCursorBtn.title = T('Αναπαραγωγή επιλεγμένης περιοχής ({n} νότες)', { n: selList.length });
+        if (lblSpan) lblSpan.textContent = T('Επιλογή');
       } else {
-        playCursorBtn.title = 'Αναπαραγωγή από την επιλεγμένη νότα';
-        if (lblSpan) lblSpan.textContent = 'Από εδώ';
+        playCursorBtn.title = T('Αναπαραγωγή από την επιλεγμένη νότα');
+        if (lblSpan) lblSpan.textContent = T('Από εδώ');
       }
     }
     const selNote = getSelectedNote();
@@ -1624,6 +1673,9 @@
       const isGrand = state.analysis && state.analysis.staffMode === 'grand';
       const wrappers = Array.from(svg.querySelectorAll(':scope > g.abcjs-staff-wrapper'));
 
+      const inActive = selList.filter(i => state.analysis.notes[i].voiceIdx === state.activeVoice);
+      const lastSel = (inActive.length > 0 ? inActive : selList).slice(-1)[0];
+
       let refEl = null;
       let cx = 64;
       let refY = 0;
@@ -1633,8 +1685,8 @@
         const b = refEl.getBBox();
         cx = Math.max(42, b.x - 5);
         refY = b.y + b.height / 2;
-      } else if (selList.length > 0 && elMap.has(selList[selList.length - 1])) {
-        refEl = elMap.get(selList[selList.length - 1]);
+      } else if (lastSel !== undefined && elMap.has(lastSel)) {
+        refEl = elMap.get(lastSel);
         const b = refEl.getBBox();
         cx = b.x + b.width + 6;
         refY = b.y + b.height / 2;
@@ -1685,7 +1737,7 @@
     }
 
     if (selList.length > 1) {
-      document.getElementById('sel-label').textContent = `${selList.length} επιλεγμένες`;
+      document.getElementById('sel-label').textContent = T('{n} επιλεγμένες', { n: selList.length });
     } else if (selNote) {
       document.getElementById('sel-label').textContent = `${formatNoteObjName(selNote)}${selNote.chord ? ' [' + selNote.chord + ']' : ''}`;
     } else {
@@ -1696,7 +1748,7 @@
     const totalNotes = state.analysis ? state.analysis.notes.length : 0;
     const totalBars = state.analysis ? state.analysis.bars.length : 0;
     const metaEl = document.getElementById('score-meta');
-    if (metaEl) metaEl.textContent = `${totalNotes} νότες · ${totalBars} μέτρα`;
+    if (metaEl) metaEl.textContent = T('{n} νότες · {m} μέτρα', { n: totalNotes, m: totalBars });
     updatePianoHighlights();
   }
 
@@ -1714,31 +1766,31 @@
       hasSelection: !none,
       isSingle,
       isMulti,
-      canPitchUp: false, pitchUpTitle: 'Ημιτόνιο πάνω (↑)',
-      canPitchDown: false, pitchDownTitle: 'Ημιτόνιο κάτω (↓)',
-      canDurInc: false, durIncTitle: 'Μεγαλύτερη αξία (Shift+↑)',
-      canDurDec: false, durDecTitle: 'Μικρότερη αξία (Shift+↓)',
-      canSetDur: false, setDurTitle: 'Αλλαγή αξίας',
-      canSharp: false, sharpTitle: 'Δίεση (♯)',
-      canFlat: false, flatTitle: 'Ύφεση (♭)',
-      canNat: false, natTitle: 'Φυσική (♮)',
-      canDelete: !none, deleteTitle: none ? 'Δεν υπάρχει επιλεγμένη νότα' : 'Διαγραφή (Del)',
-      canChord: isSingle, chordTitle: none ? 'Δεν υπάρχει επιλεγμένη νότα' : (isMulti ? 'Ισχύει μόνο για μία νότα' : 'Συγχορδία στην επιλεγμένη νότα'),
+      canPitchUp: false, pitchUpTitle: T('Ημιτόνιο πάνω (↑)'),
+      canPitchDown: false, pitchDownTitle: T('Ημιτόνιο κάτω (↓)'),
+      canDurInc: false, durIncTitle: T('Μεγαλύτερη αξία (Shift+↑)'),
+      canDurDec: false, durDecTitle: T('Μικρότερη αξία (Shift+↓)'),
+      canSetDur: false, setDurTitle: T('Αλλαγή αξίας'),
+      canSharp: false, sharpTitle: T('Δίεση (♯)'),
+      canFlat: false, flatTitle: T('Ύφεση (♭)'),
+      canNat: false, natTitle: T('Φυσική (♮)'),
+      canDelete: !none, deleteTitle: none ? T('Δεν υπάρχει επιλεγμένη νότα') : T('Διαγραφή (Del)'),
+      canChord: isSingle, chordTitle: none ? T('Δεν υπάρχει επιλεγμένη νότα') : (isMulti ? T('Ισχύει μόνο για μία νότα') : T('Συγχορδία στην επιλεγμένη νότα')),
       chordMode: 'join',
       canChordJoinSplit: false,
-      chordJoinSplitTitle: 'Επίλεξε 2 ή περισσότερες συνεχόμενες νότες',
-      chordJoinSplitLabel: 'Ένωση νοτών',
+      chordJoinSplitTitle: T('Επίλεξε 2 ή περισσότερες συνεχόμενες νότες'),
+      chordJoinSplitLabel: T('Ένωση νοτών'),
       chordJoinSplitKbd: 'Ctrl+G'
     };
 
     if (isSingle && single && !single.isRest && single.isChord) {
       caps.chordMode = 'split';
-      caps.chordJoinSplitLabel = 'Χωρισμός νοτών';
+      caps.chordJoinSplitLabel = T('Χωρισμός νοτών');
       caps.chordJoinSplitKbd = 'Ctrl+Shift+G';
       const sv = M.validateSplitChordNote(single);
       if (sv.ok) {
         caps.canChordJoinSplit = true;
-        caps.chordJoinSplitTitle = 'Χωρισμός σε ξεχωριστές νότες (Ctrl+Shift+G)';
+        caps.chordJoinSplitTitle = T('Χωρισμός σε ξεχωριστές νότες (Ctrl+Shift+G)');
       } else {
         caps.chordJoinSplitTitle = sv.reason;
       }
@@ -1746,38 +1798,38 @@
       const jv = M.validateJoinNotesSelection(state.abcText, state.analysis, selList);
       if (jv.ok) {
         caps.canChordJoinSplit = true;
-        caps.chordJoinSplitTitle = 'Ένωση νοτών: ακούγονται μαζί (Ctrl+G)';
+        caps.chordJoinSplitTitle = T('Ένωση νοτών: ακούγονται μαζί (Ctrl+G)');
       } else {
         caps.chordJoinSplitTitle = jv.reason;
       }
     }
 
     if (none) {
-      caps.pitchUpTitle = 'Δεν υπάρχει επιλεγμένη νότα';
-      caps.pitchDownTitle = 'Δεν υπάρχει επιλεγμένη νότα';
-      caps.durIncTitle = 'Δεν υπάρχει επιλεγμένη νότα';
-      caps.durDecTitle = 'Δεν υπάρχει επιλεγμένη νότα';
-      caps.setDurTitle = 'Δεν υπάρχει επιλεγμένη νότα';
-      caps.sharpTitle = 'Δεν υπάρχει επιλεγμένη νότα';
-      caps.flatTitle = 'Δεν υπάρχει επιλεγμένη νότα';
-      caps.natTitle = 'Δεν υπάρχει επιλεγμένη νότα';
+      caps.pitchUpTitle = T('Δεν υπάρχει επιλεγμένη νότα');
+      caps.pitchDownTitle = T('Δεν υπάρχει επιλεγμένη νότα');
+      caps.durIncTitle = T('Δεν υπάρχει επιλεγμένη νότα');
+      caps.durDecTitle = T('Δεν υπάρχει επιλεγμένη νότα');
+      caps.setDurTitle = T('Δεν υπάρχει επιλεγμένη νότα');
+      caps.sharpTitle = T('Δεν υπάρχει επιλεγμένη νότα');
+      caps.flatTitle = T('Δεν υπάρχει επιλεγμένη νότα');
+      caps.natTitle = T('Δεν υπάρχει επιλεγμένη νότα');
       return caps;
     }
 
     // Pitch up / down (keyboard bounds: 24..96 = C1..C7)
     if (nonRests.length === 0) {
-      caps.pitchUpTitle = 'Δεν ισχύει για παύση';
-      caps.pitchDownTitle = 'Δεν ισχύει για παύση';
+      caps.pitchUpTitle = T('Δεν ισχύει για παύση');
+      caps.pitchDownTitle = T('Δεν ισχύει για παύση');
     } else {
       const maxMidi = Math.max(...nonRests.flatMap(n => n.pitches.map(p => p.midi)));
       const minMidi = Math.min(...nonRests.flatMap(n => n.pitches.map(p => p.midi)));
       if (maxMidi >= 96) {
-        caps.pitchUpTitle = 'Στο ανώτατο όριο του κλαβιέ';
+        caps.pitchUpTitle = T('Στο ανώτατο όριο του κλαβιέ');
       } else {
         caps.canPitchUp = true;
       }
       if (minMidi <= 24) {
-        caps.pitchDownTitle = 'Στο κατώτατο όριο του κλαβιέ';
+        caps.pitchDownTitle = T('Στο κατώτατο όριο του κλαβιέ');
       } else {
         caps.canPitchDown = true;
       }
@@ -1785,43 +1837,43 @@
 
     // Duration step up / down
     if (anyTuplet) {
-      caps.durIncTitle = 'Δεν αλλάζει η αξία σε τρίηχο';
-      caps.durDecTitle = 'Δεν αλλάζει η αξία σε τρίηχο';
-      caps.setDurTitle = 'Δεν αλλάζει η αξία σε τρίηχο';
+      caps.durIncTitle = T('Δεν αλλάζει η αξία σε τρίηχο');
+      caps.durDecTitle = T('Δεν αλλάζει η αξία σε τρίηχο');
+      caps.setDurTitle = T('Δεν αλλάζει η αξία σε τρίηχο');
     } else {
       caps.canSetDur = true;
       const allCanInc = notes.every(n => M.getSteppedDuration(n.durationWhole, 1) !== null);
       const allCanDec = notes.every(n => M.getSteppedDuration(n.durationWhole, -1) !== null);
       if (allCanInc) caps.canDurInc = true;
-      else caps.durIncTitle = isSingle ? 'Είναι ήδη ολόκληρο' : 'Κάποια νότα είναι ήδη ολόκληρο';
+      else caps.durIncTitle = isSingle ? T('Είναι ήδη ολόκληρο') : T('Κάποια νότα είναι ήδη ολόκληρο');
       if (allCanDec) caps.canDurDec = true;
-      else caps.durDecTitle = isSingle ? 'Είναι ήδη 32ο' : 'Κάποια νότα είναι ήδη 32ο';
+      else caps.durDecTitle = isSingle ? T('Είναι ήδη 32ο') : T('Κάποια νότα είναι ήδη 32ο');
     }
 
     // Accidentals (♯ ♭ ♮)
     if (isMulti) {
-      caps.sharpTitle = 'Ισχύει μόνο για μία νότα';
-      caps.flatTitle = 'Ισχύει μόνο για μία νότα';
-      caps.natTitle = 'Ισχύει μόνο για μία νότα';
+      caps.sharpTitle = T('Ισχύει μόνο για μία νότα');
+      caps.flatTitle = T('Ισχύει μόνο για μία νότα');
+      caps.natTitle = T('Ισχύει μόνο για μία νότα');
     } else if (single.isRest || !single.pitches.length) {
-      caps.sharpTitle = 'Δεν ισχύει για παύση';
-      caps.flatTitle = 'Δεν ισχύει για παύση';
-      caps.natTitle = 'Δεν ισχύει για παύση';
+      caps.sharpTitle = T('Δεν ισχύει για παύση');
+      caps.flatTitle = T('Δεν ισχύει για παύση');
+      caps.natTitle = T('Δεν ισχύει για παύση');
     } else if (single.isChord) {
-      caps.sharpTitle = 'Δεν ισχύει για ακόρντο';
-      caps.flatTitle = 'Δεν ισχύει για ακόρντο';
-      caps.natTitle = 'Δεν ισχύει για ακόρντο';
+      caps.sharpTitle = T('Δεν ισχύει για ακόρντο');
+      caps.flatTitle = T('Δεν ισχύει για ακόρντο');
+      caps.natTitle = T('Δεν ισχύει για ακόρντο');
     } else {
       const p = single.pitches[0];
       const oct = Math.floor(p.diatonic / 7);
       const li = ((p.diatonic % 7) + 7) % 7;
       const natMidi = (oct + 1) * 12 + M.LETTER_SEMIS[li];
       const diff = p.midi - natMidi;
-      if (diff === 1) caps.sharpTitle = 'Η νότα έχει ήδη δίεση';
+      if (diff === 1) caps.sharpTitle = T('Η νότα έχει ήδη δίεση');
       else caps.canSharp = true;
-      if (diff === -1) caps.flatTitle = 'Η νότα έχει ήδη ύφεση';
+      if (diff === -1) caps.flatTitle = T('Η νότα έχει ήδη ύφεση');
       else caps.canFlat = true;
-      if (diff === 0) caps.natTitle = 'Η νότα είναι ήδη φυσική';
+      if (diff === 0) caps.natTitle = T('Η νότα είναι ήδη φυσική');
       else caps.canNat = true;
     }
 
@@ -1843,7 +1895,7 @@
     const dotEl = document.getElementById('btn-dur-dot');
     if (dotEl) {
       dotEl.disabled = !c.canSetDur;
-      dotEl.title = c.canSetDur ? 'Παρεστιγμένο (.)' : c.setDurTitle;
+      dotEl.title = c.canSetDur ? T('Παρεστιγμένο (.)') : c.setDurTitle;
       const selNote = c.isSingle ? getSelectedNote() : null;
       const isDot = Boolean(selNote && [1, 0.5, 0.25, 0.125, 0.0625, 0.03125].some(bd => Math.abs(selNote.durationWhole - bd * 1.5) < 0.002));
       dotEl.classList.toggle('is-active', isDot);
@@ -1920,6 +1972,7 @@
     updateLineNumbers();
     renderAll({ skipEditorValueSync: true });
     if (!(opts && opts.skipHistory)) pushHistory(preSel);
+    syncEditorSelectionToScore();
   }
 
   function insertNote(midi, diatonicOpt, cursorNoteIdxOpt, voiceIdxOpt) {
@@ -1974,7 +2027,7 @@
     }, ABCJS);
 
     if (!res.ok) {
-      showWarnBanner(res.message || 'Δεν βρέθηκε ασφαλές σημείο εισαγωγής.');
+      showWarnBanner(res.message || T('Δεν βρέθηκε ασφαλές σημείο εισαγωγής.'));
       return;
     }
 
@@ -2104,7 +2157,7 @@
     const selList = getSelectedIndicesList();
     if (selList.length === 0) return;
     const prevSet = new Set(selList);
-    const res = M.changePitchRangeInAbc(state.abcText, state.analysis, selList, dir);
+    const res = applyPerVoice(selList, (t, a, idxs) => M.changePitchRangeInAbc(t, a, idxs, dir));
     if (!res.ok) return;
     applyTextMutation(res.abcText, state.selectedNoteIdx, state.cursorNoteIdx, prevSet);
     const updated = getSelectedNote();
@@ -2347,7 +2400,9 @@
       state.historyPos = -1;
       loadCleanTune(text);
       return true;
-    }
+    },
+    // setLanguage('el' | 'en') → true/false. Δεν αποθηκεύεται: τη θυμάται η σελίδα που την ορίζει.
+    setLanguage
   });
 
   // --- Modals (XSS-Safe) ---
@@ -2366,20 +2421,20 @@
     const k = n.keyStr || 'C';
     const suggestions = KEY_CHORDS[k] || KEY_CHORDS[''];
     openModal(`
-      <div class="modal-head"><strong>Συγχορδία πάνω από τη νότα</strong><button class="btn" type="button" data-close>✕</button></div>
+      <div class="modal-head"><strong>${T('Συγχορδία πάνω από τη νότα')}</strong><button class="btn" type="button" data-close>✕</button></div>
       <div class="modal-body">
-        <div style="font-size:0.84rem;color:var(--text-muted);">Προτάσεις από την τονικότητα:</div>
+        <div style="font-size:0.84rem;color:var(--text-muted);">${T('Προτάσεις από την τονικότητα:')}</div>
         <div class="chord-grid">
           ${suggestions.map(c => `<button class="btn ${c === cur ? 'is-active' : ''}" type="button" data-pick-chord="${escapeHtml(c)}">${escapeHtml(c)}</button>`).join('')}
         </div>
-        <label style="font-size:0.84rem;font-weight:700;">Ή γράψε ελεύθερα:
-          <input id="inp-chord-free" class="ctl-input" style="width:100%;margin-top:4px;" placeholder="π.χ. Dm7, A7, F#m">
+        <label style="font-size:0.84rem;font-weight:700;">${T('Ή γράψε ελεύθερα:')}
+          <input id="inp-chord-free" class="ctl-input" style="width:100%;margin-top:4px;" placeholder="${T('π.χ. Dm7, A7, F#m')}">
         </label>
       </div>
       <div class="modal-foot">
-        <button class="btn" type="button" data-clear-chord>Αφαίρεση</button>
-        <button class="btn" type="button" data-close>Ακύρωση</button>
-        <button class="btn btn-primary" type="button" data-apply-chord>Εφαρμογή</button>
+        <button class="btn" type="button" data-clear-chord>${T('Αφαίρεση')}</button>
+        <button class="btn" type="button" data-close>${T('Ακύρωση')}</button>
+        <button class="btn btn-primary" type="button" data-apply-chord>${T('Εφαρμογή')}</button>
       </div>
     `);
     document.getElementById('inp-chord-free').value = cur;
@@ -2395,26 +2450,26 @@
     const den = cur && BEAT_NAMES[cur[2]] ? cur[2] : '4';
     const presets = ['5/8', '6/8', '11/8', '12/8', '5/4', '2+2+3/8', '3+2+2/8', '2+2+2+3/8'];
     openModal(`
-      <div class="modal-head"><strong>Δικό σου μέτρο</strong><button class="btn" type="button" data-close aria-label="Κλείσιμο">✕</button></div>
+      <div class="modal-head"><strong>${T('Δικό σου μέτρο')}</strong><button class="btn" type="button" data-close aria-label="${T('Κλείσιμο')}">✕</button></div>
       <div class="modal-body">
         <div class="chord-grid">
           ${presets.map(m => `<button class="btn" type="button" data-pick-meter="${m}">${m}</button>`).join('')}
         </div>
         <div style="display:flex;gap:10px;align-items:flex-end;">
-          <label style="flex:1;min-width:0;font-size:0.84rem;font-weight:700;">Χτύποι
-            <input id="inp-meter-beats" class="ctl-input" style="width:100%;margin-top:4px;" maxlength="24" autocomplete="off" placeholder="π.χ. 11 ή 3+2+2">
+          <label style="flex:1;min-width:0;font-size:0.84rem;font-weight:700;">${T('Χτύποι')}
+            <input id="inp-meter-beats" class="ctl-input" style="width:100%;margin-top:4px;" maxlength="24" autocomplete="off" placeholder="${T('π.χ. 11 ή 3+2+2')}">
           </label>
-          <label style="font-size:0.84rem;font-weight:700;">Αξία
+          <label style="font-size:0.84rem;font-weight:700;">${T('Αξία')}
             <select id="sel-meter-den" class="ctl-input" style="display:block;margin-top:4px;">
-              ${Object.keys(BEAT_NAMES).map(d => `<option value="${d}">${d} (${BEAT_NAMES[d][1]})</option>`).join('')}
+              ${Object.keys(BEAT_NAMES).map(d => `<option value="${d}">${d} (${T(BEAT_NAMES[d][1])})</option>`).join('')}
             </select>
           </label>
         </div>
         <div id="meter-preview" role="status" style="font-size:0.84rem;min-height:1.3em;"></div>
       </div>
       <div class="modal-foot">
-        <button class="btn" type="button" data-close>Ακύρωση</button>
-        <button class="btn btn-primary" type="button" data-apply-meter>Εφαρμογή</button>
+        <button class="btn" type="button" data-close>${T('Ακύρωση')}</button>
+        <button class="btn btn-primary" type="button" data-apply-meter>${T('Εφαρμογή')}</button>
       </div>
     `);
     const inp = document.getElementById('inp-meter-beats');
@@ -2424,7 +2479,7 @@
     const refresh = () => {
       const r = M.parseCustomMeter(inp.value, sel.value);
       document.getElementById('meter-preview').textContent = r.ok
-        ? `${r.abc} — ${r.beats} ${BEAT_NAMES[r.den][r.beats === 1 ? 0 : 1]} σε κάθε μέτρο`
+        ? T('{meter} — {n} {unit} σε κάθε μέτρο', { meter: r.abc, n: r.beats, unit: T(BEAT_NAMES[r.den][r.beats === 1 ? 0 : 1]) })
         : r.error;
       document.querySelector('[data-apply-meter]').disabled = !r.ok;
     };
@@ -2449,20 +2504,20 @@
   }
 
   function openPartModal() {
-    const presets = ['Εισαγωγή', 'Κουπλέ', 'Ρεφρέν', 'Γέφυρα'];
+    const presets = [T('Εισαγωγή', null, 'μέρος'), T('Κουπλέ'), T('Ρεφρέν'), T('Γέφυρα')];
     openModal(`
-      <div class="modal-head"><strong>Ετικέτα μέρους</strong><button class="btn" type="button" data-close>✕</button></div>
+      <div class="modal-head"><strong>${T('Ετικέτα μέρους')}</strong><button class="btn" type="button" data-close>✕</button></div>
       <div class="modal-body">
         <div class="chord-grid">
           ${presets.map(p => `<button class="btn" type="button" data-pick-part="${escapeHtml(p)}">${escapeHtml(p)}</button>`).join('')}
         </div>
-        <label style="font-size:0.84rem;font-weight:700;">Ή ελεύθερο κείμενο:
-          <input id="inp-part-free" class="ctl-input" style="width:100%;margin-top:4px;" placeholder="π.χ. Σόλο, Φινάλε">
+        <label style="font-size:0.84rem;font-weight:700;">${T('Ή ελεύθερο κείμενο:')}
+          <input id="inp-part-free" class="ctl-input" style="width:100%;margin-top:4px;" placeholder="${T('π.χ. Σόλο, Φινάλε')}">
         </label>
       </div>
       <div class="modal-foot">
-        <button class="btn" type="button" data-close>Ακύρωση</button>
-        <button class="btn btn-primary" type="button" data-apply-part>Εφαρμογή</button>
+        <button class="btn" type="button" data-close>${T('Ακύρωση')}</button>
+        <button class="btn btn-primary" type="button" data-apply-part>${T('Εφαρμογή')}</button>
       </div>
     `);
   }
@@ -2475,11 +2530,11 @@
       pendingLoadText = text;
       pendingLoadMxlMeta = mxlMeta || null;
       openModal(`
-        <div class="modal-head"><strong>Μη αποθηκευμένες αλλαγές</strong><button class="btn" type="button" data-close>✕</button></div>
-        <div class="modal-body"><p style="margin:0;line-height:1.5;">Υπάρχουν αλλαγές που δεν έχουν αποθηκευτεί. Θέλεις να ανοίξεις τη νέα παρτιτούρα;</p></div>
+        <div class="modal-head"><strong>${T('Μη αποθηκευμένες αλλαγές')}</strong><button class="btn" type="button" data-close>✕</button></div>
+        <div class="modal-body"><p style="margin:0;line-height:1.5;">${T('Υπάρχουν αλλαγές που δεν έχουν αποθηκευτεί. Θέλεις να ανοίξεις τη νέα παρτιτούρα;')}</p></div>
         <div class="modal-foot">
-          <button class="btn" type="button" data-close>Ακύρωση</button>
-          <button class="btn btn-primary" type="button" data-confirm-open-dirty>Άνοιγμα</button>
+          <button class="btn" type="button" data-close>${T('Ακύρωση')}</button>
+          <button class="btn btn-primary" type="button" data-confirm-open-dirty>${T('Άνοιγμα')}</button>
         </div>
       `);
       return;
@@ -2488,9 +2543,9 @@
     const tunes = M.splitTunes(text);
     if (tunes.length > 1) {
       openModal(`
-        <div class="modal-head"><strong>Επιλογή κομματιού (${tunes.length})</strong><button class="btn" type="button" data-close>✕</button></div>
+        <div class="modal-head"><strong>${T('Επιλογή κομματιού ({n})', { n: tunes.length })}</strong><button class="btn" type="button" data-close>✕</button></div>
         <div class="modal-body" id="tune-picker-list"></div>
-        <div class="modal-foot"><button class="btn" type="button" data-close>Ακύρωση</button></div>
+        <div class="modal-foot"><button class="btn" type="button" data-close>${T('Ακύρωση')}</button></div>
       `);
       const listEl = document.getElementById('tune-picker-list');
       tunes.forEach(t => {
@@ -2558,9 +2613,9 @@
     const isMxl = /\.(mxl|musicxml|xml)$/i.test(file.name || '');
     if (!isMxl && file.size > 500 * 1024) {
       openModal(`
-        <div class="modal-head"><strong>Πολύ μεγάλο αρχείο</strong><button class="btn" type="button" data-close>✕</button></div>
-        <div class="modal-body"><p style="margin:0;">Το μέγιστο επιτρεπόμενο μέγεθος είναι 500 KB.</p></div>
-        <div class="modal-foot"><button class="btn btn-primary" type="button" data-close>Εντάξει</button></div>
+        <div class="modal-head"><strong>${T('Πολύ μεγάλο αρχείο')}</strong><button class="btn" type="button" data-close>✕</button></div>
+        <div class="modal-body"><p style="margin:0;">${T('Το μέγιστο επιτρεπόμενο μέγεθος είναι 500 KB.')}</p></div>
+        <div class="modal-foot"><button class="btn btn-primary" type="button" data-close>${T('Εντάξει')}</button></div>
       `);
       return;
     }
@@ -2571,7 +2626,7 @@
       const mxlEl = document.getElementById('mxl-info-banner');
       const mxlTxt = document.getElementById('mxl-info-text');
       if (mxlEl && mxlTxt) {
-        mxlTxt.textContent = 'Άνοιγμα αρχείου…';
+        mxlTxt.textContent = T('Άνοιγμα αρχείου…');
         mxlEl.classList.add('is-visible');
       }
     }
@@ -2583,9 +2638,9 @@
         const inp = document.getElementById('inp-open-file');
         if (inp) inp.disabled = false;
         openModal(`
-          <div class="modal-head"><strong>Αδυναμία ανοίγματος</strong><button class="btn" type="button" data-close>✕</button></div>
-          <div class="modal-body"><p style="margin:0;">Το αρχείο δεν διαβάστηκε.</p></div>
-          <div class="modal-foot"><button class="btn btn-primary" type="button" data-close>Εντάξει</button></div>
+          <div class="modal-head"><strong>${T('Αδυναμία ανοίγματος')}</strong><button class="btn" type="button" data-close>✕</button></div>
+          <div class="modal-body"><p style="margin:0;">${T('Το αρχείο δεν διαβάστηκε.')}</p></div>
+          <div class="modal-foot"><button class="btn btn-primary" type="button" data-close>${T('Εντάξει')}</button></div>
         `);
       }
     };
@@ -2596,9 +2651,9 @@
         // Κάθε παρτιτούρα ABC έχει γραμμή K: — αλλιώς το αρχείο (π.χ. PDF) θα αντικαθιστούσε την ανοιχτή
         if (!/^[ \t\uFEFF]*K:/m.test(txt)) {
           openModal(`
-            <div class="modal-head"><strong>Αδυναμία ανοίγματος</strong><button class="btn" type="button" data-close>✕</button></div>
-            <div class="modal-body"><p style="margin:0;">Το αρχείο δεν είναι παρτιτούρα ABC ή MusicXML.</p></div>
-            <div class="modal-foot"><button class="btn btn-primary" type="button" data-close>Εντάξει</button></div>
+            <div class="modal-head"><strong>${T('Αδυναμία ανοίγματος')}</strong><button class="btn" type="button" data-close>✕</button></div>
+            <div class="modal-body"><p style="margin:0;">${T('Το αρχείο δεν είναι παρτιτούρα ABC ή MusicXML.')}</p></div>
+            <div class="modal-foot"><button class="btn btn-primary" type="button" data-close>${T('Εντάξει')}</button></div>
           `);
           return;
         }
@@ -2607,7 +2662,7 @@
       }
       try {
         if (!window.MxlImport || typeof window.MxlImport.importMusicXml !== 'function') {
-          throw { userMessage: 'Δεν φορτώθηκε ο μετατροπέας MusicXML.' };
+          throw { userMessage: T('Δεν φορτώθηκε ο μετατροπέας MusicXML.') };
         }
         const res = await window.MxlImport.importMusicXml(reader.result);
         isOpeningFile = false;
@@ -2618,11 +2673,11 @@
         dismissMxlBanner();
         const inp = document.getElementById('inp-open-file');
         if (inp) inp.disabled = false;
-        const msg = (e && e.userMessage) ? e.userMessage : 'Το αρχείο δεν ανοίγει. Ίσως είναι χαλασμένο.';
+        const msg = (e && e.userMessage) ? e.userMessage : T('Το αρχείο δεν ανοίγει. Ίσως είναι χαλασμένο.');
         openModal(`
-          <div class="modal-head"><strong>Αδυναμία ανοίγματος</strong><button class="btn" type="button" data-close>✕</button></div>
+          <div class="modal-head"><strong>${T('Αδυναμία ανοίγματος')}</strong><button class="btn" type="button" data-close>✕</button></div>
           <div class="modal-body"><p style="margin:0;">${escHtml(msg)}</p></div>
-          <div class="modal-foot"><button class="btn btn-primary" type="button" data-close>Εντάξει</button></div>
+          <div class="modal-foot"><button class="btn btn-primary" type="button" data-close>${T('Εντάξει')}</button></div>
         `);
       }
     };
@@ -2631,21 +2686,21 @@
 
   function openLoadModal() {
     openModal(`
-      <div class="modal-head"><strong>Άνοιγμα παρτιτούρας</strong><button class="btn" type="button" data-close>✕</button></div>
+      <div class="modal-head"><strong>${T('Άνοιγμα παρτιτούρας')}</strong><button class="btn" type="button" data-close>✕</button></div>
       <div class="modal-body">
         <div id="drop-zone-modal" class="drop-zone">
-          Αρχείο ABC ή MusicXML (.mxl) από MuseScore, Sibelius, Finale
+          ${T('Αρχείο ABC ή MusicXML (.mxl) από MuseScore, Sibelius, Finale')}
           <div style="margin-top:8px;">
             <input id="inp-open-file" type="file" accept=".abc,.txt,.mxl,.musicxml,.xml,text/plain,application/xml,text/xml">
           </div>
         </div>
-        <label style="font-size:0.84rem;font-weight:700;">Ή επικόλλησε κείμενο ABC:
-          <textarea id="inp-paste-abc" class="code-textarea" style="min-height:120px;margin-top:4px;" spellcheck="false" placeholder="X:1&#10;T:Τίτλος&#10;M:4/4&#10;K:C&#10;C D E F |"></textarea>
+        <label style="font-size:0.84rem;font-weight:700;">${T('Ή επικόλλησε κείμενο ABC:')}
+          <textarea id="inp-paste-abc" class="code-textarea" style="min-height:120px;margin-top:4px;" spellcheck="false" placeholder="${T('X:1&#10;T:Τίτλος&#10;M:4/4&#10;K:C&#10;C D E F |')}"></textarea>
         </label>
       </div>
       <div class="modal-foot">
-        <button class="btn" type="button" data-close>Ακύρωση</button>
-        <button class="btn btn-primary" type="button" data-load-pasted>Φόρτωση κειμένου</button>
+        <button class="btn" type="button" data-close>${T('Ακύρωση')}</button>
+        <button class="btn btn-primary" type="button" data-load-pasted>${T('Φόρτωση κειμένου')}</button>
       </div>
     `);
     document.getElementById('inp-open-file').addEventListener('change', e => readAbcFileObject(e.target.files[0]));
@@ -2751,7 +2806,7 @@
       const s = document.createElement('script');
       s.src = src;
       s.onload = () => resolve();
-      s.onerror = () => reject(new Error(`Αποτυχία φόρτωσης ${src}`));
+      s.onerror = () => reject(new Error(T('Αποτυχία φόρτωσης {src}', { src })));
       document.head.appendChild(s);
     });
   }
@@ -2778,7 +2833,7 @@
         }
         if (!pdfFontBase64) {
           const resp = await fetch('libs/DejaVuSans.ttf');
-          if (!resp.ok) throw new Error('Αποτυχία φόρτωσης γραμματοσειράς');
+          if (!resp.ok) throw new Error(T('Αποτυχία φόρτωσης γραμματοσειράς'));
           const buf = await resp.arrayBuffer();
           pdfFontCodepoints = parseTtfCmap(buf);
           pdfFontBase64 = arrayBufferToBase64(buf);
@@ -2803,7 +2858,7 @@
     const errEl = document.getElementById('save-pdf-error');
     const btn = document.querySelector('[data-download-pdf]');
     if (errEl) { errEl.style.display = 'none'; errEl.textContent = ''; }
-    if (btn) { btn.disabled = true; btn.textContent = 'Δημιουργία PDF…'; }
+    if (btn) { btn.disabled = true; btn.textContent = T('Δημιουργία PDF…'); }
     const host = document.getElementById('pdf-render-host');
     try {
       await ensurePdfLibs();
@@ -2833,7 +2888,7 @@
         }
       };
       if (usePdfTab) {
-        pdfOpts.tablature = TAB_PRESETS[state.tabPreset];
+        pdfOpts.tablature = getTablature();
       } else {
         pdfOpts.wrap = { minSpacing: 1.5, maxSpacing: 2.8, preferredMeasuresPerLine: 4, lastLineLimit: true };
       }
@@ -2866,7 +2921,7 @@
         }
       }
       const svg = host.querySelector('svg');
-      if (!svg) throw new Error('Κενή παρτιτούρα');
+      if (!svg) throw new Error(T('Κενή παρτιτούρα'));
       fixWrappedEndingNumbers(svg);
       if (usePdfTab) fixChordTablature(svg, state.analysis, state.tabPreset);
 
@@ -3022,12 +3077,12 @@
     } catch (err) {
       const msg = String(err && err.message || '');
       if (msg !== 'FILE_PROTOCOL_PDF') console.error('[AbcPentagram] PDF export error:', err);
-      let userMsg = 'Δεν ήταν δυνατή η δημιουργία του PDF. Δοκίμασε ξανά ή κατέβασε το αρχείο .abc.';
+      let userMsg = T('Δεν ήταν δυνατή η δημιουργία του PDF. Δοκίμασε ξανά ή κατέβασε το αρχείο .abc.');
       if (msg === 'FILE_PROTOCOL_PDF') {
-        userMsg = 'Η εξαγωγή PDF δεν υποστηρίζεται απευθείας από τοπικό αρχείο (file://) λόγω περιορισμού του browser. Άνοιξε την εφαρμογή μέσω server ή κατέβασε το αρχείο .abc.';
+        userMsg = T('Η εξαγωγή PDF δεν υποστηρίζεται απευθείας από τοπικό αρχείο (file://) λόγω περιορισμού του browser. Άνοιξε την εφαρμογή μέσω server ή κατέβασε το αρχείο .abc.');
       } else if (msg.startsWith('MISSING_GLYPHS:')) {
         const chars = msg.slice('MISSING_GLYPHS:'.length);
-        userMsg = `Η γραμματοσειρά PDF δεν υποστηρίζει τους χαρακτήρες: ${chars}`;
+        userMsg = T('Η γραμματοσειρά PDF δεν υποστηρίζει τους χαρακτήρες: {chars}', { chars });
       }
       if (errEl) {
         errEl.textContent = userMsg;
@@ -3037,7 +3092,7 @@
       }
     } finally {
       host.innerHTML = '';
-      if (btn) { btn.disabled = false; btn.textContent = 'Λήψη PDF'; }
+      if (btn) { btn.disabled = false; btn.textContent = T('Λήψη PDF'); }
     }
   }
 
@@ -3048,24 +3103,24 @@
   function openAboutModal() {
     const year = new Date().getFullYear();
     const copyHtml = COPYRIGHT_HOLDER
-      ? `<p>© ${year} ${escHtml(COPYRIGHT_HOLDER)}. Κώδικας: άδεια MIT. Κείμενα και παραδείγματα: CC BY 4.0.</p>`
+      ? `<p>© ${year} ${escHtml(COPYRIGHT_HOLDER)}. ${T('Κώδικας: άδεια MIT. Κείμενα και παραδείγματα: CC BY 4.0.')}</p>`
       : '';
     const fbHtml = FEEDBACK_FORM_URL
-      ? '<p>Αν χρησιμοποιήσεις τη φόρμα σχολίων (Google Forms), η απάντησή σου υποβάλλεται μέσω της Google.</p>'
+      ? `<p>${T('Αν χρησιμοποιήσεις τη φόρμα σχολίων (Google Forms), η απάντησή σου υποβάλλεται μέσω της Google.')}</p>`
       : '';
     openModal(`
-      <div class="modal-head"><strong>Σχετικά με το ${escHtml(APP_NAME)}</strong><button class="btn" type="button" data-close>✕</button></div>
+      <div class="modal-head"><strong>${T('Σχετικά με το {app}', { app: escHtml(APP_NAME) })}</strong><button class="btn" type="button" data-close>✕</button></div>
       <div class="modal-body about-body">
-        <p style="margin-top:0;"><strong>${escHtml(APP_NAME)}</strong> — ${escHtml(APP_TAGLINE)}<span class="badge">Πρώιμη έκδοση ${escHtml(APP_VERSION)}</span></p>
-        <p>Η εφαρμογή τρέχει τοπικά στον browser σου. Οι παρτιτούρες σου αποθηκεύονται μόνο στη συσκευή σου (localStorage) και δεν στέλνονται σε κανέναν διακομιστή.</p>
-        <p>Οι παρτιτούρες αποθηκεύονται σε μορφή <strong>ABC</strong>, ένα ανοιχτό, απλό πρότυπο γραφής μουσικής σε απλό κείμενο. Μπορείς να ανοίξεις και να επεξεργαστείς τα αρχεία .abc σε οποιονδήποτε συμβατό editor (<a href="https://abcnotation.com" target="_blank" rel="noopener noreferrer">abcnotation.com</a>).</p>
-        <p>Πάτησε <strong>ABC</strong> κάτω αριστερά για να γράψεις με το συμβολισμό της ABC ή απλά να δεις τη μελωδία γραμμένη σε αυτή τη μορφή.</p>
+        <p style="margin-top:0;"><strong>${escHtml(APP_NAME)}</strong> — ${escHtml(T(APP_TAGLINE))}<span class="badge">${T('Πρώιμη έκδοση {v}', { v: escHtml(APP_VERSION) })}</span></p>
+        <p>${T('Η εφαρμογή τρέχει τοπικά στον browser σου. Οι παρτιτούρες σου αποθηκεύονται μόνο στη συσκευή σου (localStorage) και δεν στέλνονται σε κανέναν διακομιστή.')}</p>
+        <p>${T('Οι παρτιτούρες αποθηκεύονται σε μορφή <strong>ABC</strong>, ένα ανοιχτό, απλό πρότυπο γραφής μουσικής σε απλό κείμενο. Μπορείς να ανοίξεις και να επεξεργαστείς τα αρχεία .abc σε οποιονδήποτε συμβατό editor ({link}).', { link: '<a href="https://abcnotation.com" target="_blank" rel="noopener noreferrer">abcnotation.com</a>' })}</p>
+        <p>${T('Πάτησε <strong>ABC</strong> κάτω αριστερά για να γράψεις με το συμβολισμό της ABC ή απλά να δεις τη μελωδία γραμμένη σε αυτή τη μορφή.')}</p>
         ${fbHtml}
         ${copyHtml}
-        <p style="margin-bottom:4px;font-size:12px;color:var(--muted);">Εισαγωγή MusicXML: xml2abc του Willem Vree (LGPL).</p>
-        <p style="margin-bottom:0;font-size:12px;color:var(--muted);">Άδειες: <a href="LICENSE" target="_blank" rel="noopener noreferrer">LICENSE</a> (MIT) · <a href="LICENSE-CONTENT.md" target="_blank" rel="noopener noreferrer">LICENSE-CONTENT.md</a> (CC BY 4.0) · <a href="THIRD_PARTY.md" target="_blank" rel="noopener noreferrer">THIRD_PARTY.md</a> (ABCJS, jsPDF, svg2pdf, DejaVu Sans, Font Awesome Free — CC BY 4.0).</p>
+        <p style="margin-bottom:4px;font-size:12px;color:var(--muted);">${T('Εισαγωγή MusicXML: xml2abc του Willem Vree (LGPL).')}</p>
+        <p style="margin-bottom:0;font-size:12px;color:var(--muted);">${T('Άδειες:')} <a href="LICENSE" target="_blank" rel="noopener noreferrer">LICENSE</a> (MIT) · <a href="LICENSE-CONTENT.md" target="_blank" rel="noopener noreferrer">LICENSE-CONTENT.md</a> (CC BY 4.0) · <a href="THIRD_PARTY.md" target="_blank" rel="noopener noreferrer">THIRD_PARTY.md</a> (ABCJS, jsPDF, svg2pdf, DejaVu Sans, Font Awesome Free — CC BY 4.0).</p>
       </div>
-      <div class="modal-foot"><button class="btn btn-primary" type="button" data-close>Κλείσιμο</button></div>
+      <div class="modal-foot"><button class="btn btn-primary" type="button" data-close>${T('Κλείσιμο')}</button></div>
     `);
   }
 
@@ -3074,26 +3129,26 @@
     const kVal = (state.analysis && state.analysis.voicesMeta[0] && state.analysis.voicesMeta[0].keyStr) || '';
     if (!ignoreKeyWarn && (!kVal || kVal === 'none')) {
       openModal(`
-        <div class="modal-head"><strong>Δεν έχει οριστεί τονικότητα</strong><button class="btn" type="button" data-close>✕</button></div>
-        <div class="modal-body"><p style="margin:0;line-height:1.5;">Αν δεν οριστεί τονικότητα, μπορεί να γίνει λάθος αν αργότερα κάνεις τρανσπόρτο (μεταφορά τόνου).</p></div>
+        <div class="modal-head"><strong>${T('Δεν έχει οριστεί τονικότητα')}</strong><button class="btn" type="button" data-close>✕</button></div>
+        <div class="modal-body"><p style="margin:0;line-height:1.5;">${T('Αν δεν οριστεί τονικότητα, μπορεί να γίνει λάθος αν αργότερα κάνεις τρανσπόρτο (μεταφορά τόνου).')}</p></div>
         <div class="modal-foot">
-          <button class="btn" type="button" data-close>Επιστροφή</button>
-          <button class="btn btn-primary" type="button" data-force-save>Αποθήκευση έτσι κι αλλιώς</button>
+          <button class="btn" type="button" data-close>${T('Επιστροφή')}</button>
+          <button class="btn btn-primary" type="button" data-force-save>${T('Αποθήκευση έτσι κι αλλιώς')}</button>
         </div>
       `);
       return;
     }
     openModal(`
-      <div class="modal-head"><strong>Αποθήκευση &amp; Εξαγωγή</strong><button class="btn" type="button" data-close>✕</button></div>
+      <div class="modal-head"><strong>${T('Αποθήκευση &amp; Εξαγωγή')}</strong><button class="btn" type="button" data-close>✕</button></div>
       <div class="modal-body">
         <textarea id="save-abc-preview" class="code-textarea" readonly></textarea>
         <p id="save-pdf-error" class="form-error" style="display:none;margin:8px 0 0;"></p>
       </div>
       <div class="modal-foot">
-        <button class="btn" type="button" data-close>Κλείσιμο</button>
-        <button class="btn" type="button" data-copy-abc>Αντιγραφή</button>
-        <button class="btn" type="button" data-download-abc>Λήψη .abc</button>
-        <button class="btn btn-primary" type="button" data-download-pdf>Λήψη PDF</button>
+        <button class="btn" type="button" data-close>${T('Κλείσιμο')}</button>
+        <button class="btn" type="button" data-copy-abc>${T('Αντιγραφή')}</button>
+        <button class="btn" type="button" data-download-abc>${T('Λήψη .abc')}</button>
+        <button class="btn btn-primary" type="button" data-download-pdf>${T('Λήψη PDF')}</button>
       </div>
     `);
     document.getElementById('save-abc-preview').value = state.abcText;
@@ -3101,31 +3156,33 @@
 
   function openShortcutsModal() {
     openModal(`
-      <div class="modal-head"><strong>Συντομεύσεις πληκτρολογίου</strong><button class="btn" type="button" data-close>✕</button></div>
+      <div class="modal-head"><strong>${T('Συντομεύσεις πληκτρολογίου')}</strong><button class="btn" type="button" data-close>✕</button></div>
       <div class="modal-body" style="font-size:0.9rem;line-height:1.6;">
-        <div><strong>Ctrl+Κλικ στο πεντάγραμμο:</strong> Εισαγωγή νότας στο ύψος της γραμμής/διαστήματος</div>
-        <div><strong>A – G:</strong> Εισαγωγή νότας (Λα – Σολ)</div>
-        <div><strong>1 – 6:</strong> Αξία (1/1, 1/2, 1/4, 1/8, 1/16, 1/32) · <strong>.</strong> Παρεστιγμένο</div>
-        <div><strong>0:</strong> Παύση · <strong>Space:</strong> Εναλλαγή Εισαγωγή / Δοκιμή</div>
-        <div><strong>← →:</strong> Κίνηση επιλογής (<strong>Shift+←/→</strong>: επιλογή ομάδας)</div>
-        <div><strong>↑ ↓:</strong> Ημιτόνιο πάνω/κάτω · <strong>Shift+↑/↓:</strong> Μεγαλύτερη/μικρότερη αξία</div>
-        <div><strong>Delete / Backspace:</strong> Διαγραφή επιλεγμένης νότας</div>
-        <div><strong>Ctrl+Z / Ctrl+Y:</strong> Αναίρεση / Επανάληψη</div>
+        ${[
+          '<strong>Ctrl+Κλικ στο πεντάγραμμο:</strong> Εισαγωγή νότας στο ύψος της γραμμής/διαστήματος',
+          '<strong>A – G:</strong> Εισαγωγή νότας (Λα – Σολ)',
+          '<strong>1 – 6:</strong> Αξία (1/1, 1/2, 1/4, 1/8, 1/16, 1/32) · <strong>.</strong> Παρεστιγμένο',
+          '<strong>0:</strong> Παύση · <strong>Space:</strong> Εναλλαγή Εισαγωγή / Δοκιμή',
+          '<strong>← →:</strong> Κίνηση επιλογής (<strong>Shift+←/→</strong>: επιλογή ομάδας)',
+          '<strong>↑ ↓:</strong> Ημιτόνιο πάνω/κάτω · <strong>Shift+↑/↓:</strong> Μεγαλύτερη/μικρότερη αξία',
+          '<strong>Delete / Backspace:</strong> Διαγραφή επιλεγμένης νότας',
+          '<strong>Ctrl+Z / Ctrl+Y:</strong> Αναίρεση / Επανάληψη'
+        ].map(x => `<div>${T(x)}</div>`).join('')}
       </div>
-      <div class="modal-foot"><button class="btn btn-primary" type="button" data-close>Κλείσιμο</button></div>
+      <div class="modal-foot"><button class="btn btn-primary" type="button" data-close>${T('Κλείσιμο')}</button></div>
     `);
   }
 
   function openTelemetryModal() {
     const secs = state.telemetry.startedAt ? Math.round((Date.now() - state.telemetry.startedAt) / 1000) : 0;
     const totalN = state.analysis ? state.analysis.notes.length : 0;
-    const summary = `Χρόνος από Νέο κενό: ${secs} δευτ. | Αναιρέσεις: ${state.telemetry.undos} | Προειδοποιήσεις: ${state.telemetry.warnings} | Ανοίγματα ABC: ${state.telemetry.codeOpens} | Νότες: ${totalN}`;
+    const summary = T('Χρόνος από Νέο κενό: {secs} δευτ. | Αναιρέσεις: {undos} | Προειδοποιήσεις: {warnings} | Ανοίγματα ABC: {codeOpens} | Νότες: {totalN}', { ...state.telemetry, secs, totalN });
     openModal(`
-      <div class="modal-head"><strong>Καταγραφή Δοκιμής (Ctrl+Shift+L)</strong><button class="btn" type="button" data-close>✕</button></div>
+      <div class="modal-head"><strong>${T('Καταγραφή Δοκιμής (Ctrl+Shift+L)')}</strong><button class="btn" type="button" data-close>✕</button></div>
       <div class="modal-body"><textarea id="telemetry-text" class="code-textarea" readonly></textarea></div>
       <div class="modal-foot">
-        <button class="btn" type="button" data-close>Κλείσιμο</button>
-        <button class="btn btn-primary" type="button" data-copy-telemetry>Αντιγραφή</button>
+        <button class="btn" type="button" data-close>${T('Κλείσιμο')}</button>
+        <button class="btn btn-primary" type="button" data-copy-telemetry>${T('Αντιγραφή')}</button>
       </div>
     `);
     document.getElementById('telemetry-text').value = summary;
@@ -3148,7 +3205,7 @@
     const menu = document.getElementById('note-context-menu');
     if (!menu) return;
     document.getElementById('ctx-note-title').textContent = selList.length > 1
-      ? `${selList.length} επιλεγμένες νότες`
+      ? T('{n} επιλεγμένες νότες', { n: selList.length })
       : `${formatNoteObjName(n)}${n.chord ? ' [' + n.chord + ']' : ''}`;
     const baseDurs = [1, 0.5, 0.25, 0.125, 0.0625, 0.03125];
     let isDot = false;
@@ -3166,7 +3223,7 @@
     if (dotBtn) {
       dotBtn.classList.toggle('is-active', selList.length === 1 && isDot);
       dotBtn.disabled = !caps.canSetDur;
-      dotBtn.title = caps.canSetDur ? 'Παρεστιγμένο (.)' : caps.setDurTitle;
+      dotBtn.title = caps.canSetDur ? T('Παρεστιγμένο (.)') : caps.setDurTitle;
     }
     const setCtxAct = (act, enabled, title) => {
       const b = menu.querySelector(`[data-ctx-act="${act}"]`);
@@ -3289,7 +3346,7 @@
       else if (act === 'select-to-here') {
         closeNoteContextMenu();
         if (ctxPrevSelectedIdx >= 0) state.selectedNoteIdx = ctxPrevSelectedIdx;
-        selectRangeToIndex(n.idx);
+        selectRangeToIndex(n.idx, { focus: true });
       }
       else if (act === 'copy') { closeNoteContextMenu(); doCopySelection(); }
       else if (act === 'cut') { closeNoteContextMenu(); doCutSelection(); }
@@ -3344,6 +3401,95 @@
     return bestIdx;
   }
 
+  // --- Επιλογή νοτών ↔ επιλογή κειμένου ABC ---
+  // Όρια της νότας στο κείμενο χωρίς τα κενά γύρω της
+  function getNoteTextSpan(n) {
+    const slice = state.abcText.slice(n.startChar, n.endChar);
+    const lead = slice.length - slice.trimStart().length;
+    return { start: n.startChar + lead, end: Math.max(n.startChar + lead, n.startChar + slice.trimEnd().length) };
+  }
+
+  // Η τελευταία επιλογή κειμένου που έγινε από εδώ. Όσο μένει ίδια, το κείμενο δεν αλλάζει την επιλογή των νοτών
+  // (στο Πιάνο το κείμενο ανάμεσα σε δύο νότες του δεξιού χεριού μπορεί να έχει και νότες του αριστερού).
+  let editorSelByScore = null;
+
+  // Νότες → κείμενο: από την αρχή της πρώτης ως το τέλος της τελευταίας
+  function syncEditorSelectionToScore(opts) {
+    const ed = document.getElementById('abc-text-editor');
+    if (!ed || state.dockMode !== 'abc' || !state.analysis || ed.value !== state.abcText) return;
+    const list = getSelectedIndicesList();
+    if (list.length === 0) return;
+    const spans = list.map(i => getNoteTextSpan(state.analysis.notes[i]));
+    const start = Math.min(...spans.map(x => x.start));
+    const end = Math.max(...spans.map(x => x.end));
+    if (opts && opts.focus) ed.focus({ preventScroll: true });
+    ed.setSelectionRange(start, end);
+    editorSelByScore = { start, end };
+    // Κύλιση ώστε να φαίνεται η αρχή της επιλογής (μαζί με τις μεγάλες γραμμές που αναδιπλώνονται)
+    const cs = window.getComputedStyle(ed);
+    const lineH = parseFloat(cs.lineHeight) || 20;
+    const perRow = Math.max(10, Math.floor((ed.clientWidth - 20) / ((parseFloat(cs.fontSize) || 13) * 0.6)));
+    const before = state.abcText.slice(0, start).split('\n');
+    const top = before.reduce((rows, ln, i) => rows + (i < before.length - 1 ? Math.max(1, Math.ceil(ln.length / perRow)) : Math.floor(ln.length / perRow)), 0) * lineH;
+    if (top < ed.scrollTop || top + lineH * 2 > ed.scrollTop + ed.clientHeight) ed.scrollTop = Math.max(0, top - lineH);
+    renderEditorSelLayer();
+  }
+
+  function renderEditorSelLayer() {
+    const ed = document.getElementById('abc-text-editor');
+    const layer = document.getElementById('abc-sel-layer');
+    if (!ed || !layer) return;
+    layer.textContent = '';
+    if (state.dockMode !== 'abc' || document.activeElement === ed || ed.selectionEnd <= ed.selectionStart) return;
+    const mark = document.createElement('mark');
+    mark.textContent = ed.value.slice(ed.selectionStart, ed.selectionEnd);
+    layer.append(ed.value.slice(0, ed.selectionStart), mark, `${ed.value.slice(ed.selectionEnd)}\n`);
+    layer.style.width = `${ed.clientWidth}px`;
+    layer.style.boxSizing = 'border-box';
+    layer.scrollTop = ed.scrollTop;
+  }
+
+  // Κείμενο → νότες: όλες όσες πέφτουν μέσα στην επιλογή. Χωρίς επιλογή, η νότα του κέρσορα
+  function syncNotesFromEditor() {
+    const ed = document.getElementById('abc-text-editor');
+    if (!ed || !state.analysis || ed.value !== state.abcText) return; // το κείμενο δεν έχει διαβαστεί ακόμα
+    const start = ed.selectionStart, end = ed.selectionEnd;
+    if (editorSelByScore && editorSelByScore.start === start && editorSelByScore.end === end) return;
+    editorSelByScore = null;
+    const notes = state.analysis.notes;
+    let hits;
+    if (end > start) {
+      hits = notes.filter(n => { const x = getNoteTextSpan(n); return x.start < end && x.end > start; });
+    } else {
+      const at = notes.find(n => start >= n.startChar && start <= n.endChar);
+      hits = at ? [at] : [];
+    }
+    if (hits.length === 0) return;
+    const next = hits.map(n => n.idx).sort((a, b) => a - b);
+    const cur = getSelectedIndicesList();
+    if (!state.insertBeforeFirst && next.length === cur.length && next.every((v, i) => v === cur[i])) return;
+    const voice = notes[next[0]].voiceIdx;
+    state.insertBeforeFirst = false;
+    state.activeVoice = voice;
+    state.selectedIndices = new Set(next);
+    state.selectedNoteIdx = next[0];
+    state.cursorNoteIdx = next.filter(i => notes[i].voiceIdx === voice).pop();
+    document.querySelectorAll('#dock-voice-seg button').forEach(b => {
+      b.classList.toggle('is-active', parseInt(b.dataset.voice, 10) === state.activeVoice);
+    });
+    renderSelectionAndCursor();
+    scrollScoreToNote(next[0]);
+  }
+
+  // Φέρνει τη νότα στο ορατό μέρος της παρτιτούρας, μόνο αν δεν φαίνεται
+  function scrollScoreToNote(idx) {
+    const el = findSvgElementsByNote().get(idx);
+    const box = document.getElementById('score-scroll');
+    if (!el || !box) return;
+    const r = el.getBoundingClientRect(), b = box.getBoundingClientRect();
+    if (r.top < b.top + 8 || r.bottom > b.bottom - 8) box.scrollTop += r.top - b.top - box.clientHeight / 3;
+  }
+
   function selectNoteByIndex(idx, opts) {
     if (!state.analysis || idx < 0 || idx >= state.analysis.notes.length) return;
     const n = state.analysis.notes[idx];
@@ -3359,11 +3505,7 @@
       const shift = getVoiceOctaveShift(n.clef);
       n.pitches.forEach(p => playTone(p.midi + shift, 0.25));
     }
-    const ed = document.getElementById('abc-text-editor');
-    if (state.dockMode === 'abc' && ed) {
-      ed.focus();
-      ed.setSelectionRange(n.startChar, n.endChar);
-    }
+    syncEditorSelectionToScore({ focus: true });
     renderPiano();
     renderSelectionAndCursor();
     if (!(opts && opts.fromPiano) && !n.isRest) {
@@ -3371,7 +3513,7 @@
     }
   }
 
-  function selectRangeToIndex(endIdx) {
+  function selectRangeToIndex(endIdx, opts) {
     if (!state.analysis || endIdx < 0 || endIdx >= state.analysis.notes.length) return;
     const endNote = state.analysis.notes[endIdx];
     const anchorIdx = (state.selectedNoteIdx >= 0 && state.analysis.notes[state.selectedNoteIdx] &&
@@ -3390,6 +3532,7 @@
     state.cursorNoteIdx = endIdx;
     state.selectedIndices = nextSet;
     renderSelectionAndCursor();
+    syncEditorSelectionToScore(opts);
   }
 
   function doSelectAllInVoice() {
@@ -3401,6 +3544,7 @@
     state.selectedNoteIdx = vNotes[0].idx;
     state.cursorNoteIdx = vNotes[vNotes.length - 1].idx;
     renderSelectionAndCursor();
+    syncEditorSelectionToScore();
   }
 
   function doCopySelection() {
@@ -3423,7 +3567,7 @@
     if (list.length === 0) return;
     const prevRef = state.lastInsertedRef ? { ...state.lastInsertedRef } : null;
     const deletedRefs = list.map(i => getVoiceNotePos(state.analysis, i)).filter(Boolean);
-    const res = M.deleteNotesRangeInAbc(state.abcText, state.analysis, list, ABCJS);
+    const res = applyPerVoice(list, (t, a, idxs) => M.deleteNotesRangeInAbc(t, a, idxs, ABCJS));
     if (res.ok) {
       if (prevRef) {
         const deletedSelf = deletedRefs.some(r => r.voiceIdx === prevRef.voiceIdx && r.voiceNotePos === prevRef.voiceNotePos);
@@ -3440,14 +3584,20 @@
   }
 
   function doCutSelection() {
-    if (doCopySelection()) doDeleteSelection();
+    if (!doCopySelection()) return;
+    // Η αντιγραφή κρατά μία φωνή. Σε επιλογή δύο φωνών σβήνεται μόνο αυτή που αντιγράφηκε
+    const list = getSelectedIndicesList();
+    const voice = state.analysis.notes[list[0]].voiceIdx;
+    state.selectedIndices = new Set(list.filter(i => state.analysis.notes[i].voiceIdx === voice));
+    doDeleteSelection();
   }
 
   function doPasteSelection() {
     flushPendingTextSync();
     dismissKeyBanner();
     if (!state.clipboardItems || state.clipboardItems.length === 0) return;
-    const list = getSelectedIndicesList();
+    const list = getSelectedIndicesList().filter((i, _k, all) => state.analysis.notes[i].voiceIdx === state.activeVoice
+      || !all.some(j => state.analysis.notes[j].voiceIdx === state.activeVoice));
     const afterIdx = list.length > 0 ? list[list.length - 1] : (state.cursorNoteIdx !== null ? state.cursorNoteIdx : -1);
     const prevVoiceCount = state.analysis ? state.analysis.notes.filter(n => n.voiceIdx === state.activeVoice).length : 0;
     let insertPos = prevVoiceCount;
@@ -3534,6 +3684,7 @@
         state.selectedNoteIdx = sameVoice[0];
         state.cursorNoteIdx = sameVoice[sameVoice.length - 1];
         renderSelectionAndCursor();
+        syncEditorSelectionToScore({ focus: true });
       }
     }
   });
@@ -3627,24 +3778,26 @@
       state.lastInsertedRef = null;
       pushHistory();
       renderAll({ skipEditorValueSync: true });
+      editorSelByScore = null;
+      syncNotesFromEditor();
     }, 200);
   });
   abcEditor.addEventListener('scroll', () => {
     document.getElementById('abc-line-numbers').scrollTop = abcEditor.scrollTop;
+    document.getElementById('abc-sel-layer').scrollTop = abcEditor.scrollTop;
   });
-  const syncNoteFromCaret = () => {
-    if (!state.analysis) return;
-    const pos = abcEditor.selectionStart;
-    const found = state.analysis.notes.find(n => pos >= n.startChar && pos <= n.endChar);
-    if (found && found.idx !== state.selectedNoteIdx) {
-      state.selectedNoteIdx = found.idx;
-      state.cursorNoteIdx = found.idx;
-      renderSelectionAndCursor();
-      renderFretboard();
-    }
-  };
-  abcEditor.addEventListener('click', syncNoteFromCaret);
-  abcEditor.addEventListener('keyup', syncNoteFromCaret);
+  abcEditor.addEventListener('click', syncNotesFromEditor);
+  abcEditor.addEventListener('keyup', syncNotesFromEditor);
+  abcEditor.addEventListener('select', syncNotesFromEditor);
+  abcEditor.addEventListener('focus', renderEditorSelLayer);
+  abcEditor.addEventListener('blur', renderEditorSelLayer);
+  if (typeof ResizeObserver === 'function') new ResizeObserver(renderEditorSelLayer).observe(abcEditor);
+  // Ζωντανά, όσο σέρνεται η επιλογή (ποντίκι, λαβές αφής, Shift+βελάκια)
+  let selSyncFrame = 0;
+  document.addEventListener('selectionchange', () => {
+    if (document.activeElement !== abcEditor || selSyncFrame) return;
+    selSyncFrame = requestAnimationFrame(() => { selSyncFrame = 0; syncNotesFromEditor(); });
+  });
 
   document.getElementById('dock-mode-seg').addEventListener('click', e => {
     const b = e.target.closest('[data-dock-mode]');
@@ -3656,6 +3809,7 @@
     if (state.dockMode === 'abc') {
       abcEditor.value = state.abcText;
       updateLineNumbers();
+      syncEditorSelectionToScore();
     }
   });
 
@@ -3830,8 +3984,8 @@
     state.keyChangedChars = res.changedNoteChars || [];
     if (res.changedCount > 0) {
       state.keyInfoText = res.changedCount === 1
-        ? 'Η τονικότητα άλλαξε. Σε 1 νότα άλλαξαν τα σημάδια ♯ ♭ ♮, για να μείνει ίδια η μελωδία.'
-        : `Η τονικότητα άλλαξε. Σε ${res.changedCount} νότες άλλαξαν τα σημάδια ♯ ♭ ♮, για να μείνει ίδια η μελωδία.`;
+        ? T('Η τονικότητα άλλαξε. Σε 1 νότα άλλαξαν τα σημάδια ♯ ♭ ♮, για να μείνει ίδια η μελωδία.')
+        : T('Η τονικότητα άλλαξε. Σε {n} νότες άλλαξαν τα σημάδια ♯ ♭ ♮, για να μείνει ίδια η μελωδία.', { n: res.changedCount });
     } else {
       state.keyInfoText = '';
     }
@@ -3857,11 +4011,11 @@
     const btn = document.getElementById('btn-clef-switch-mode');
     if (!el || !txt || !btn) return;
     if (mode === 'notes') {
-      txt.textContent = 'Άλλαξε το κλειδί. Οι νότες έμειναν ίδιες.';
-      btn.textContent = 'Κράτησε τις θέσεις';
+      txt.textContent = T('Άλλαξε το κλειδί. Οι νότες έμειναν ίδιες.');
+      btn.textContent = T('Κράτησε τις θέσεις');
     } else {
-      txt.textContent = 'Άλλαξε το κλειδί. Οι θέσεις έμειναν ίδιες, οι νότες άλλαξαν.';
-      btn.textContent = 'Κράτησε τις νότες';
+      txt.textContent = T('Άλλαξε το κλειδί. Οι θέσεις έμειναν ίδιες, οι νότες άλλαξαν.');
+      btn.textContent = T('Κράτησε τις νότες');
     }
     el.classList.add('is-visible');
     clearTimeout(clefBannerTimer);
@@ -3952,11 +4106,11 @@
       }
       pendingDropLhClef = val;
       openModal(`
-        <div class="modal-head"><strong>Αλλαγή σε ένα πεντάγραμμο</strong><button class="btn" type="button" data-cancel-drop-lh>✕</button></div>
-        <div class="modal-body"><p style="margin:0;line-height:1.5;">Το αριστερό χέρι έχει ${lhNotes.length} νότες. Θα σβηστούν. Συνέχεια;</p></div>
+        <div class="modal-head"><strong>${T('Αλλαγή σε ένα πεντάγραμμο')}</strong><button class="btn" type="button" data-cancel-drop-lh>✕</button></div>
+        <div class="modal-body"><p style="margin:0;line-height:1.5;">${T('Το αριστερό χέρι έχει {n} νότες. Θα σβηστούν. Συνέχεια;', { n: lhNotes.length })}</p></div>
         <div class="modal-foot">
-          <button class="btn" type="button" data-cancel-drop-lh>Όχι</button>
-          <button class="btn btn-primary" type="button" data-confirm-drop-lh>Ναι, συνέχεια</button>
+          <button class="btn" type="button" data-cancel-drop-lh>${T('Όχι')}</button>
+          <button class="btn btn-primary" type="button" data-confirm-drop-lh>${T('Ναι, συνέχεια')}</button>
         </div>
       `);
       return;
@@ -4009,7 +4163,7 @@
     state.pickupWhole = 0;
     state.tripletRemaining = 0;
     state.tripletSlotChars = [];
-    loadCleanTune('X:1\nT:Νέα Παρτιτούρα\nM:4/4\nL:1/8\nQ:1/4=105\nK:C\n');
+    loadCleanTune(`X:1\nT:${T('Νέα Παρτιτούρα')}\nM:4/4\nL:1/8\nQ:1/4=105\nK:C\n`);
   }
 
   const triggerNewEmpty = () => {
@@ -4018,11 +4172,11 @@
     const isModifiedText = state.abcText !== DEFAULT_ABC && state.abcText.trim() !== '';
     if (hasNotes || isModifiedText) {
       openModal(`
-        <div class="modal-head"><strong>Νέα κενή παρτιτούρα;</strong><button class="btn" type="button" data-close>✕</button></div>
-        <div class="modal-body"><p style="margin:0;line-height:1.5;">Η τρέχουσα παρτιτούρα θα αντικατασταθεί. Αν θέλεις να την κρατήσεις, αποθήκευσε πρώτα το αρχείο .abc ή PDF.</p></div>
+        <div class="modal-head"><strong>${T('Νέα κενή παρτιτούρα;')}</strong><button class="btn" type="button" data-close>✕</button></div>
+        <div class="modal-body"><p style="margin:0;line-height:1.5;">${T('Η τρέχουσα παρτιτούρα θα αντικατασταθεί. Αν θέλεις να την κρατήσεις, αποθήκευσε πρώτα το αρχείο .abc ή PDF.')}</p></div>
         <div class="modal-foot">
-          <button class="btn" type="button" data-close>Ακύρωση</button>
-          <button class="btn btn-primary" type="button" data-confirm-new-empty>Νέο κενό</button>
+          <button class="btn" type="button" data-close>${T('Ακύρωση')}</button>
+          <button class="btn btn-primary" type="button" data-confirm-new-empty>${T('Νέο κενό')}</button>
         </div>
       `);
       return;
@@ -4079,7 +4233,7 @@
         if (resp.ok) txt = await resp.text();
       } catch (_) { /* fallback to BUILTIN_EXAMPLES */ }
     }
-    if (txt) requestLoadAbcText(txt, false);
+    if (txt) requestLoadAbcText(localizeExample(txt), false);
   }
   document.getElementById('btn-zoom-out')?.addEventListener('click', () => stepZoom(-1));
   document.getElementById('btn-zoom-in')?.addEventListener('click', () => stepZoom(1));
@@ -4161,6 +4315,7 @@
       state.selectedIndices = new Set([state.selectedNoteIdx]);
       state.cursorNoteIdx = state.selectedNoteIdx;
       renderSelectionAndCursor();
+      syncEditorSelectionToScore();
       scrollPianoToShowMidis(getSoundingMidisForNote(getSelectedNote()));
     } else if (state.selectedNoteIdx === 0) {
       state.insertBeforeFirst = true;
@@ -4177,6 +4332,7 @@
       state.selectedIndices = new Set([0]);
       state.cursorNoteIdx = 0;
       renderSelectionAndCursor();
+      syncEditorSelectionToScore();
       scrollPianoToShowMidis(getSoundingMidisForNote(getSelectedNote()));
     } else if (state.analysis && state.selectedNoteIdx < state.analysis.notes.length - 1) {
       state.insertBeforeFirst = false;
@@ -4184,6 +4340,7 @@
       state.selectedIndices = new Set([state.selectedNoteIdx]);
       state.cursorNoteIdx = state.selectedNoteIdx;
       renderSelectionAndCursor();
+      syncEditorSelectionToScore();
       scrollPianoToShowMidis(getSoundingMidisForNote(getSelectedNote()));
     }
   }
@@ -4428,11 +4585,64 @@
   window.addEventListener('beforeunload', saveToStorageImmediate);
   window.addEventListener('pagehide', saveToStorageImmediate);
 
+  // --- Αλλαγή γλώσσας χωρίς επαναφόρτωση ---
+  function applyLanguageToPage() {
+    const lang = I18N.getLang();
+    document.documentElement.lang = lang;
+    document.title = `${APP_NAME} — ${T(APP_TAGLINE)}`;
+    I18N.applyStatic();
+    const ver = document.getElementById('brand-ver');
+    if (ver) ver.textContent = T('Πρώιμη έκδοση {v}', { v: APP_VERSION });
+    document.querySelectorAll('#settings-lang-seg button, #mob-lang-seg button').forEach(b => {
+      b.classList.toggle('is-active', b.dataset.lang === lang);
+    });
+  }
+
+  function setLanguage(lang) {
+    if (!I18N.isLang(lang)) return false;
+    if (lang === I18N.getLang()) return true;
+    flushPendingTextSync();
+    // Το παράδειγμα που δεν έχει πειραχτεί αλλάζει κι αυτό τίτλο
+    const example = [1, 2].find(n => state.abcText === localizeExample(BUILTIN_EXAMPLES[n]));
+    const wasDirty = state.dirty;
+    I18N.setLang(lang);
+    closeModal();
+    closeNoteContextMenu();
+    dismissKeyBanner();
+    dismissClefBanner();
+    dismissMxlBanner();
+    document.getElementById('warn-banner').classList.remove('is-visible');
+    if (example && state.history.length <= 1) {
+      state.abcText = localizeExample(BUILTIN_EXAMPLES[example]);
+      const ed = document.getElementById('abc-text-editor');
+      if (ed) ed.value = state.abcText;
+      state.history = [];
+      state.historyPos = -1;
+    }
+    applyLanguageToPage();
+    renderAll();
+    if (state.history.length === 0) pushHistory();
+    state.dirty = wasDirty;
+    return true;
+  }
+
+  const handleLangClick = e => {
+    const b = e.target.closest('[data-lang]');
+    if (!b) return;
+    savedLang = b.dataset.lang;
+    setLanguage(savedLang);
+    scheduleStorageSave();
+  };
+  ['settings-lang-seg', 'mob-lang-seg'].forEach(id => {
+    const seg = document.getElementById(id);
+    if (seg) seg.addEventListener('click', handleLangClick);
+  });
+
   // Brand & Feedback init (B1, B2, B4, B6)
   const brandNameEl = document.getElementById('brand-name');
   const brandVerEl = document.getElementById('brand-ver');
   if (brandNameEl) brandNameEl.textContent = APP_NAME;
-  if (brandVerEl) brandVerEl.textContent = `Πρώιμη έκδοση ${APP_VERSION}`;
+  if (brandVerEl) brandVerEl.textContent = T('Πρώιμη έκδοση {v}', { v: APP_VERSION });
   const brandPillEl = document.getElementById('brand-pill');
   if (brandPillEl) brandPillEl.addEventListener('click', e => { e.preventDefault(); closePopovers(); openAboutModal(); });
   const btnAboutEl = document.getElementById('btn-about');
@@ -4461,6 +4671,7 @@
     btn.classList.toggle('is-active', btn.dataset.sol === state.solfege);
   });
 
+  applyLanguageToPage();
   renderAll();
   pushHistory();
 })();

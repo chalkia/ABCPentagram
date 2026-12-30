@@ -4,6 +4,7 @@
   const MAX_FILE = 10 * 1024 * 1024, MAX_XML = 60 * 1024 * 1024;
   const LIBS = ['libs/jquery.slim.min.js', 'libs/xml2abc.js'];
   let libsReady = null;
+  const T = text => (window.AbcI18n ? window.AbcI18n.t(text) : text);
 
   function fail(msg) { const e = new Error(msg); e.userMessage = msg; return e; }
 
@@ -11,7 +12,7 @@
     return new Promise((ok, bad) => {
       const s = document.createElement('script');
       s.src = src; s.onload = ok;
-      s.onerror = () => { s.remove(); bad(fail('Δεν φορτώθηκε ο μετατροπέας MusicXML. Δοκίμασε ξανά.')); };
+      s.onerror = () => { s.remove(); bad(fail(T('Δεν φορτώθηκε ο μετατροπέας MusicXML. Δοκίμασε ξανά.'))); };
       document.head.appendChild(s);
     });
   }
@@ -24,14 +25,14 @@
   }
 
   async function inflate(bytes) {
-    if (typeof DecompressionStream === 'undefined') throw fail('Ο browser σου δεν ανοίγει .mxl. Αποθήκευσε το αρχείο ως .musicxml και ξαναδοκίμασε.');
+    if (typeof DecompressionStream === 'undefined') throw fail(T('Ο browser σου δεν ανοίγει .mxl. Αποθήκευσε το αρχείο ως .musicxml και ξαναδοκίμασε.'));
     const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
     const parts = []; let size = 0;
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
       size += value.length;
-      if (size > MAX_XML) { reader.cancel(); throw fail('Το αρχείο είναι πολύ μεγάλο.'); }
+      if (size > MAX_XML) { reader.cancel(); throw fail(T('Το αρχείο είναι πολύ μεγάλο.')); }
       parts.push(value);
     }
     const out = new Uint8Array(size); let at = 0;
@@ -44,7 +45,7 @@
     const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
     let end = u8.length - 22;
     while (end >= 0 && dv.getUint32(end, true) !== 0x06054b50) end--;
-    if (end < 0) throw fail('Το αρχείο .mxl είναι χαλασμένο.');
+    if (end < 0) throw fail(T('Το αρχείο .mxl είναι χαλασμένο.'));
     const files = {}; let at = dv.getUint32(end + 16, true);
     for (let n = dv.getUint16(end + 10, true); n > 0; n--) {
       const nameLen = dv.getUint16(at + 28, true);
@@ -57,7 +58,7 @@
       const raw = u8.subarray(start, start + f.size);
       if (f.method === 0) return raw;
       if (f.method === 8) return inflate(raw);
-      throw fail('Το αρχείο .mxl έχει συμπίεση που δεν υποστηρίζεται.');
+      throw fail(T('Το αρχείο .mxl έχει συμπίεση που δεν υποστηρίζεται.'));
     };
     let path = '';
     if (files['META-INF/container.xml']) {
@@ -66,7 +67,7 @@
       path = r ? r.getAttribute('full-path') || '' : '';
     }
     if (!files[path]) path = Object.keys(files).find(n => /\.(musicxml|xml)$/i.test(n) && !/^META-INF\//.test(n)) || '';
-    if (!path) throw fail('Δεν βρέθηκε παρτιτούρα μέσα στο .mxl.');
+    if (!path) throw fail(T('Δεν βρέθηκε παρτιτούρα μέσα στο .mxl.'));
     return read(files[path]);
   }
 
@@ -170,18 +171,18 @@
   }
   async function convert(arrayBuffer) {
     let u8 = new Uint8Array(arrayBuffer);
-    if (!u8.length) throw fail('Το αρχείο είναι κενό.');
-    if (u8.length > MAX_FILE) throw fail('Το αρχείο είναι πολύ μεγάλο (πάνω από 10 MB).');
+    if (!u8.length) throw fail(T('Το αρχείο είναι κενό.'));
+    if (u8.length > MAX_FILE) throw fail(T('Το αρχείο είναι πολύ μεγάλο (πάνω από 10 MB).'));
     if (u8[0] === 0x50 && u8[1] === 0x4b) u8 = await unzipScore(u8);
     const doc = new DOMParser().parseFromString(decodeXml(u8), 'text/xml');
-    if (doc.getElementsByTagName('parsererror').length) throw fail('Το αρχείο δεν διαβάζεται ως MusicXML.');
+    if (doc.getElementsByTagName('parsererror').length) throw fail(T('Το αρχείο δεν διαβάζεται ως MusicXML.'));
     const root = doc.documentElement.tagName;
-    if (root === 'score-timewise') throw fail('Αυτή η μορφή MusicXML (timewise) δεν υποστηρίζεται.');
-    if (root !== 'score-partwise') throw fail('Το αρχείο δεν είναι παρτιτούρα MusicXML.');
-    if (!doc.getElementsByTagName('note').length) throw fail('Η παρτιτούρα δεν έχει νότες.');
+    if (root === 'score-timewise') throw fail(T('Αυτή η μορφή MusicXML (timewise) δεν υποστηρίζεται.'));
+    if (root !== 'score-partwise') throw fail(T('Το αρχείο δεν είναι παρτιτούρα MusicXML.'));
+    if (!doc.getElementsByTagName('note').length) throw fail(T('Η παρτιτούρα δεν έχει νότες.'));
     await ensureLibs();
     const res = window.vertaal(doc, {});
-    if (!res || !/^K:/m.test(res[0])) throw fail('Η μετατροπή απέτυχε.');
+    if (!res || !/^K:/m.test(res[0])) throw fail(T('Η μετατροπή απέτυχε.'));
     if (res[1]) console.info('[AbcPentagram] xml2abc:', res[1]);
     const abc = cleanAbc(res[0]), x = pitchesOfXml(doc);
     let diff = -1;

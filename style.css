@@ -849,18 +849,46 @@ body.theme-light .black-key.is-note-selected {
   overflow: hidden;
   user-select: none;
 }
+.abc-editor-stack {
+  flex: 1;
+  min-width: 0;
+  position: relative;
+  display: flex;
+  background: var(--bg-panel);
+}
 .abc-text-editor {
   flex: 1;
+  min-width: 0;
   border: none;
   resize: none;
+  margin: 0;
   padding: 8px 10px;
   font-family: var(--font-mono);
   font-size: 0.84rem;
   line-height: 1.45;
-  background: var(--bg-panel);
+  background: transparent;
   color: var(--text-main);
   outline: none;
+  position: relative;
 }
+/* Ίδιο κείμενο πίσω από το πλαίσιο: δείχνει την επιλογή όταν ο κέρσορας είναι αλλού (ο browser τότε την κρύβει) */
+.abc-sel-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  margin: 0;
+  padding: 8px 10px;
+  font-family: var(--font-mono);
+  font-size: 0.84rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  overflow: hidden;
+  color: transparent;
+  pointer-events: none;
+}
+.abc-sel-layer mark { color: transparent; background: var(--sel-accent); border-radius: 2px; }
 
 /* --- Floating Note Context Menu (Right-click / Long-press) --- */
 .note-context-menu {
