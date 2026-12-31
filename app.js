@@ -1227,6 +1227,7 @@
       A.textEl.removeAttribute('transform');
       A.textEl.setAttribute('x', (B.bbox.x + 6).toFixed(2));
       A.textEl.setAttribute('y', (B.bbox.y + dy).toFixed(2));
+      A.textEl.querySelectorAll('tspan').forEach(t => t.setAttribute('x', (B.bbox.x + 6).toFixed(2))); // το tspan έχει δική του θέση
       B.el.appendChild(A.textEl);
       A.el.remove();
     });
