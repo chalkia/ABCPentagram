@@ -208,10 +208,12 @@
     const tunes = [];
     let current = [];
     let globalHeader = [];
+    let fileTabLine = ''; // ταμπλατούρα πριν από το πρώτο X: ισχύει για όλα τα κομμάτια του αρχείου
 
     for (const line of lines) {
       if (/^\s*X\s*:/i.test(line)) {
-        if (current.length > 0) { tunes.push(current.join('\n')); current = []; }
+        if (current.length > 0) { tunes.push(current.join('\n')); current = []; if (fileTabLine) current.push(fileTabLine); }
+        else fileTabLine = globalHeader.find(l => Tab && Tab.read(l)) || '';
         if (globalHeader.length > 0) { current.push(...globalHeader); globalHeader = []; }
         current.push(line);
       } else if (current.length === 0) {
@@ -236,11 +238,27 @@
     });
   }
 
+  // Ταμπλατούρα: abc-tab.js. Χωρίς αυτό ο editor δουλεύει, χωρίς ταμπλατούρα
+  const Tab = root.AbcTab || (typeof module === 'object' && module.exports && typeof require === 'function' ? require('./abc-tab.js') : null);
+
+  // Λάθος στη γραμμή ή στο κούρδισμα, με λόγια
+  function tabErrorText(e) {
+    switch (e.error) {
+      case 'empty': return T('Γράψε τις χορδές από τη χαμηλή προς την ψηλή, με κενά.');
+      case 'tooMany': return T('Έως {n} χορδές.', { n: Tab.MAX_STRINGS });
+      case 'badString': return T('Δεν καταλαβαίνω τη χορδή «{tok}».', { tok: e.token });
+      case 'notRising': return T('Κάθε χορδή πρέπει να είναι ψηλότερη από την προηγούμενη.');
+      case 'unknown': return T('Άγνωστο όργανο ταμπλατούρας: «{name}».', { name: e.token });
+      default: return '';
+    }
+  }
+
   function stripHtml(str) {
     return String(str || '').replace(/<[^>]+>/g, '');
   }
 
   function translateAbcDiagnostic(rawWarn) {
+    if (Tab && Tab.isNoise(rawWarn)) return null; // δικές μας γραμμές και σημάδια, η ABCJS δεν τα ξέρει
     const clean = stripHtml(rawWarn);
     const lm = /Music Line:(\d+):(\d+):/i.exec(clean);
     const line = lm ? parseInt(lm[1], 10) : null;
@@ -458,6 +476,9 @@
       if (d.isError) errors.push(d);
       else warnings.push(d);
     });
+
+    const tabDir = Tab ? Tab.read(raw) : null;
+    if (tabDir && tabDir.error) warnings.push({ line: tabDir.line, message: tabErrorText(tabDir), isError: false });
 
     const notes = [];
     const bars = [];
@@ -2639,6 +2660,7 @@
     midiToClosestDiatonic,
     wholeToAbcLen,
     splitTunes,
+    tabErrorText,
     parseNoteSlice,
     analyzeAbc,
     getAudioSchedule,

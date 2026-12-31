@@ -339,17 +339,20 @@
               <option value="0.75">3/4</option>
             </select>
           </label>
-          <label class="meta-chip">
+          <div class="meta-chip">
             <span class="chip-lbl">Ταμπλατούρα</span>
             <select id="sel-tab" class="chip-sel" aria-label="Ταμπλατούρα">
               <option value="none" selected>Καμία</option>
               <option value="bouzouki4">Μπουζούκι 4χ</option>
               <option value="bouzouki3">Μπουζούκι 3χ</option>
               <option value="guitar">Κιθάρα</option>
-              <option value="bass4">Μπάσο 4χ</option>
+              <option value="bass">Μπάσο 4χ</option>
               <option value="baglamas">Μπαγλαμάς</option>
+              <option id="opt-tab-file" value="file" translate="no" hidden disabled></option>
+              <option value="custom">Δικό σου…</option>
             </select>
-          </label>
+            <button id="btn-tab-only" class="tab-only-btn" type="button" title="Μόνο ταμπλατούρα, χωρίς πεντάγραμμο" aria-pressed="false" hidden>Μόνο TAB</button>
+          </div>
           <div class="meta-chip zoom-chip" role="group" aria-label="Μεγέθυνση">
             <button id="btn-zoom-out" class="zoom-btn" type="button" title="Σμίκρυνση παρτιτούρας" aria-label="Σμίκρυνση παρτιτούρας"><svg class="fa-ico" aria-hidden="true"><use href="#fa-magnifying-glass-minus"></use></svg></button>
             <button id="btn-zoom-reset" class="zoom-val" type="button" title="Επαναφορά στο 100%" aria-label="Επαναφορά μεγέθυνσης στο 100%">100%</button>
@@ -505,6 +508,7 @@
 
   <script src="config.js"></script>
   <script src="i18n.js"></script>
+  <script src="abc-tab.js"></script>
   <script src="libs/abcjs-basic-min.js"></script>
   <script src="abc-model.js"></script>
   <script src="mxl-import.js"></script>

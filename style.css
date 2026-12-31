@@ -475,6 +475,21 @@ html, body {
 .abc-paper svg .abcjs-selected path { fill: var(--sel-accent) !important; stroke: var(--sel-accent) !important; }
 .abc-paper svg .abcjs-last-inserted.abcjs-selected { filter: drop-shadow(0 0 3px rgba(13, 148, 136, 0.55)); }
 .abc-paper svg .abcjs-playing path { fill: var(--play-orange) !important; stroke: var(--play-orange) !important; }
+/* Στο «Μόνο ταμπλατούρα» η νότα είναι ο αριθμός της */
+.abc-paper svg .abcjs-last-inserted text { fill: #0d9488 !important; }
+.abc-paper svg .abcjs-selected text { fill: var(--sel-accent) !important; font-weight: 700; }
+.abc-paper svg .abcjs-playing text { fill: var(--play-orange) !important; }
+.abc-paper svg .abcjs-tabNumber { cursor: pointer; }
+.abc-paper svg .abcp-tab-pick-box { fill: #ffffff; stroke: var(--sel-accent); stroke-width: 1; }
+.abc-paper svg .abcp-tab-pick-opt { cursor: pointer; }
+.abc-paper svg .abcp-tab-pick-opt rect { fill: #e5eaf1; }
+.abc-paper svg .abcp-tab-pick-opt:hover rect { fill: #cfd9e6; }
+.abc-paper svg .abcp-tab-pick-opt text { fill: #14181f; font-family: Arial, sans-serif; }
+.abc-paper svg .abcp-tab-pick-opt.is-active rect { fill: #f1c40f; }
+.abc-paper svg .abcp-tab-pick-opt.is-active text { font-weight: 700; }
+.abc-paper svg .abcp-tab-pick-opt.is-off { pointer-events: none; }
+.abc-paper svg .abcp-tab-pick-opt.is-off rect { fill: transparent; }
+.abc-paper svg .abcp-tab-pick-opt.is-off text { fill: #8a94a3; }
 .abc-paper svg .abcjs-key-changed path { fill: var(--key-chg-green) !important; stroke: var(--key-chg-green) !important; }
 .abcp-ghost-note { pointer-events: none; opacity: 0.45; }
 .abcp-pos-arrow {
@@ -1061,3 +1076,11 @@ body.theme-light .black-key.is-note-selected {
 @media (max-width: 389px) {
   #brand-name { display: none; }
 }
+
+.tab-only-btn { margin-left: 4px; padding: 3px 9px; border: 1px solid var(--border-strong); border-radius: 999px; background: transparent; color: var(--text-main); font: 700 0.76rem var(--font-ui); white-space: nowrap; cursor: pointer; }
+.tab-only-btn[hidden], .meta-chip[hidden] { display: none; }
+.tab-only-btn:disabled { opacity: 0.45; cursor: default; }
+.tab-only-btn[aria-pressed="true"] { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+.save-view-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; font-size: 0.84rem; font-weight: 700; }
+.save-view-row .seg-switch button:disabled { opacity: 0.45; cursor: default; }
+.save-view-hint { font-weight: 400; }

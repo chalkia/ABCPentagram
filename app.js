@@ -62,16 +62,34 @@
     'Ab': ['Ab', 'Db', 'Eb', 'Eb7', 'Fm', 'Bbm']
   };
 
-  const TAB_PRESETS = {
-    none: null,
-    bouzouki4: [{ instrument: 'guitar', tuning: ['C,', 'F,', 'A,', 'D'], label: 'Μπουζούκι 4χ' }],
-    bouzouki3: [{ instrument: 'guitar', tuning: ['D,', 'A,', 'D'], label: 'Μπουζούκι 3χ' }],
-    guitar: [{ instrument: 'guitar', label: 'Κιθάρα' }],
-    bass4: [{ instrument: 'guitar', tuning: ['E,,', 'A,,', 'D,', 'G,'], label: 'Μπάσο 4χ' }],
-    baglamas: [{ instrument: 'guitar', tuning: ['D', 'A', 'd'], label: 'Μπαγλαμάς' }]
-  };
+  const TAB_LABELS = { bouzouki4: 'Μπουζούκι 4χ', bouzouki3: 'Μπουζούκι 3χ', guitar: 'Κιθάρα', bass: 'Μπάσο 4χ', baglamas: 'Μπαγλαμάς' };
+  // Όνομα της γραμμής στο αρχείο. Χωρίς ρύθμιση μένει αυτό που έχει ήδη το αρχείο, αλλιώς «tab»
+  const TAB_DIRECTIVE = /^(?:[A-Za-z]\w*-)?tab$/i.test(CFG.TAB_DIRECTIVE || '') ? CFG.TAB_DIRECTIVE : '';
 
-  function getTablature() { return TAB_PRESETS[state.tabPreset].map(t => ({ ...t, label: T(t.label) })); }
+  const AT = window.AbcTab || null; // abc-tab.js. Χωρίς αυτό δεν υπάρχει ταμπλατούρα, όλα τα άλλα δουλεύουν
+
+  function readTab() { return AT ? AT.read(state.abcText) : null; }
+
+  // Η ταμπλατούρα του κειμένου, έτοιμη για σχεδίαση, ή null
+  function getTab() {
+    const dir = readTab();
+    if (!dir || !dir.tuning) return null;
+    return AT.getTab(state.abcText, { label: dir.instrument === 'custom' ? undefined : T(TAB_LABELS[dir.instrument]) });
+  }
+
+  // Το τελευταίο όργανο, για να γυρίζει από «Παρτιτούρα» σε ταμπλατούρα χωρίς νέα επιλογή
+  let lastTab = null;
+
+  // Ό,τι έδωσε το AbcTab.finish για την παρτιτούρα στην οθόνη
+  let tabLayout = null;
+
+  // Πλαίσιο στοιχείου σε συντεταγμένες του svg. Στο «Μόνο ταμπλατούρα» οι γραμμές έχουν μετακινηθεί με transform
+  function svgBox(el) {
+    const b = el.getBBox();
+    const w = el.closest('g.abcjs-staff-wrapper');
+    const t = w && w.transform.baseVal.numberOfItems ? w.transform.baseVal.consolidate() : null;
+    return t ? { x: b.x, y: b.y + t.matrix.f, width: b.width, height: b.height } : b;
+  }
 
   const BUILTIN_EXAMPLES = {
     1: [
@@ -145,7 +163,6 @@
     inputMode: 'write', // 'write' | 'practice' (never persisted to localStorage)
     zoomDesktop: 100,
     zoomMobile: 100,
-    tabPreset: 'none',
     lastRenderError: false,
     lastInsertedRef: null,
     lastPlaybackEvents: [],
@@ -631,7 +648,21 @@
     const pSel = document.getElementById('sel-pickup');
     if (pSel) pSel.value = String(state.pickupWhole || 0);
     const tSel = document.getElementById('sel-tab');
-    if (tSel) tSel.value = state.tabPreset || 'none';
+    if (tSel) {
+      const dir = readTab();
+      // Μία επιλογή του αρχείου (δικό σου κούρδισμα ή άγνωστο όργανο), πριν από το «Δικό σου…»
+      const own = document.getElementById('opt-tab-file');
+      own.hidden = own.disabled = !dir || (dir.instrument !== null && dir.instrument !== 'custom');
+      own.textContent = !dir ? '' : (dir.instrument === 'custom' ? AT.tuningNames(dir.tuning) : `${dir.value} ?`);
+      const onlyBtn = document.getElementById('btn-tab-only');
+      const grand = Boolean(state.analysis && state.analysis.staffMode === 'grand');
+      onlyBtn.hidden = !dir || !dir.tuning;
+      onlyBtn.disabled = grand;
+      onlyBtn.title = grand ? T('Δεν γίνεται σε πιάνο με δύο πεντάγραμμα') : T('Μόνο ταμπλατούρα, χωρίς πεντάγραμμο');
+      onlyBtn.setAttribute('aria-pressed', String(Boolean(dir && dir.only && !grand)));
+      if (dir && dir.tuning) lastTab = { instrument: dir.instrument, strings: dir.instrument === 'custom' ? dir.tuning.strings : null };
+      tSel.value = !dir ? 'none' : (own.hidden ? dir.instrument : 'file');
+    }
   }
 
   function formatMidiName(midi) {
@@ -898,8 +929,12 @@
     if (!svg) return [];
     const staffs = Array.from(svg.querySelectorAll('.abcjs-staff'));
     const numVoices = (state.analysis && state.analysis.voicesMeta.length) || 1;
-    return staffs.map((st, idx) => {
-      const b = st.getBBox();
+    let music = -1;
+    return staffs.map(st => {
+      const b = svgBox(st);
+      if (st.classList.contains('abcjs-tab-lines')) return { isTab: true, yTop: b.y, yBottom: b.y + b.height, stepY: 4, xMin: b.x, xMax: b.x + b.width };
+      music++;
+      const idx = music;
       const vIdx = numVoices > 1 ? (idx % numVoices) : 0;
       const vm = state.analysis && state.analysis.voicesMeta[vIdx];
       const clef = (vm && (vm.clef === 'bass' || vm.clef === 'bass-8')) ? 'bass' : 'treble';
@@ -908,7 +943,10 @@
   }
 
   function mapSvgPointToStaffNote(svgPt) {
-    const systems = getStaffSystems();
+    const all = getStaffSystems();
+    // Στην ταμπλατούρα δεν μπαίνουν νότες, αλλάζει μόνο η θέση
+    if (all.some(s => s.isTab && svgPt.y > s.yTop - 6 && svgPt.y < s.yBottom + 6)) return null;
+    const systems = all.filter(s => !s.isTab);
     if (systems.length === 0) return null;
     let bestSys = systems[0], bestDist = Infinity;
     for (const s of systems) {
@@ -928,14 +966,23 @@
     const noteEls = Array.from(document.querySelectorAll(`#abc-paper .abcjs-v${bestSys.voiceIdx}.abcjs-note, #abc-paper .abcjs-v${bestSys.voiceIdx}.abcjs-rest`));
     const fallbackEls = noteEls.length > 0 ? noteEls : Array.from(document.querySelectorAll('#abc-paper .abcjs-note, #abc-paper .abcjs-rest'));
 
-    let cursorNoteIdx = null;
+    // Η νέα νότα μπαίνει μετά από την τελευταία που είναι αριστερά από το κλικ, στο ίδιο πεντάγραμμο.
+    // null: στο τέλος. before: πριν από την πρώτη νότα του κομματιού
+    let cursorNoteIdx = null, before = false;
+    const inSystem = [];
     for (let i = 0; i < Math.min(fallbackEls.length, voiceNotes.length); i++) {
-      const nb = fallbackEls[i].getBBox();
-      if (nb.y + nb.height / 2 >= bestSys.yTop - 40 && nb.y + nb.height / 2 <= bestSys.yBottom + 40) {
-        if (svgPt.x < nb.x + nb.width / 2) { cursorNoteIdx = voiceNotes[i].idx; break; }
-      }
+      const nb = svgBox(fallbackEls[i]);
+      const midY = nb.y + nb.height / 2;
+      if (midY >= bestSys.yTop - 40 && midY <= bestSys.yBottom + 40) inSystem.push({ pos: i, x: nb.x + nb.width / 2 });
     }
-    return { diatonic, midi, snapY, snapX: svgPt.x, k, sys: bestSys, cursorNoteIdx, voiceIdx: bestSys.voiceIdx };
+    const onlyRest = voiceNotes.length === 1 && voiceNotes[0].isRest; // παύση που κρατά τη θέση στο κενό πεντάγραμμο
+    if (inSystem.length > 0 && !onlyRest) {
+      const left = inSystem.filter(q => q.x <= svgPt.x).pop();
+      const pos = left ? left.pos : inSystem[0].pos - 1;
+      if (pos >= 0 && pos < voiceNotes.length - 1) cursorNoteIdx = voiceNotes[pos].idx;
+      else if (pos < 0) { cursorNoteIdx = voiceNotes[0].idx; before = cursorNoteIdx === 0; }
+    }
+    return { diatonic, midi, snapY, snapX: svgPt.x, k, sys: bestSys, cursorNoteIdx, before, voiceIdx: bestSys.voiceIdx };
   }
 
   function showGhostNote(mapped) {
@@ -990,7 +1037,6 @@
         solfege: state.solfege,
         lang: savedLang, // undefined → δεν γράφεται
         sound: state.sound,
-        tabPreset: state.tabPreset,
         baseOctave: state.baseOctave,
         activeDurWhole: state.activeDurWhole,
         activeDotted: state.activeDotted
@@ -1030,7 +1076,11 @@
           if (s.theme === 'light' || s.theme === 'dark' || s.theme === 'slate') state.theme = s.theme;
           if (s.solfege === 'el' || s.solfege === 'en') state.solfege = s.solfege;
           if (typeof s.sound === 'string' && SOUND_PRESETS.includes(s.sound)) state.sound = s.sound;
-          if (typeof s.tabPreset === 'string' && Object.prototype.hasOwnProperty.call(TAB_PRESETS, s.tabPreset)) state.tabPreset = s.tabPreset;
+          // Έως την 0.3 η ταμπλατούρα ήταν ρύθμιση οθόνης. Περνά μία φορά στο κείμενο της παρτιτούρας
+          const oldTab = s.tabPreset === 'bass4' ? 'bass' : s.tabPreset;
+          if (typeof oldTab === 'string' && AT && Object.prototype.hasOwnProperty.call(TAB_LABELS, oldTab) && !readTab()) {
+            state.abcText = AT.write(state.abcText, { instrument: oldTab }, TAB_DIRECTIVE || 'tab');
+          }
           if (Number.isFinite(s.baseOctave) && s.baseOctave >= 1 && s.baseOctave <= 5) state.baseOctave = s.baseOctave;
           if (Number.isFinite(s.activeDurWhole) && s.activeDurWhole > 0) state.activeDurWhole = s.activeDurWhole;
           if (typeof s.activeDotted === 'boolean') state.activeDotted = s.activeDotted;
@@ -1105,183 +1155,6 @@
       if (lines[i].trim() === '') return i + 1;
     }
     return 0;
-  }
-
-  const TAB_TUNING_MIDIS = {
-    bouzouki4: [48, 53, 57, 62],
-    bouzouki3: [50, 57, 62],
-    guitar: [40, 45, 50, 55, 59, 64],
-    bass4: [28, 33, 38, 43],
-    baglamas: [62, 69, 74]
-  };
-
-  function solveChordFingering(midis, openMidis) {
-    const S = openMidis.length;
-    const uniq = [...new Set(midis)].sort((a, b) => a - b);
-    const candidatesPerNote = uniq.map(m => {
-      const opts = [];
-      for (let sIdx = 0; sIdx < S; sIdx++) {
-        const fret = m - openMidis[sIdx];
-        if (fret >= 0 && fret <= 24) opts.push({ strIdx: sIdx, fret, midi: m });
-      }
-      return opts;
-    });
-
-    let bestAssign = null;
-    let bestCount = -1;
-    let bestFits4 = false;
-    let bestMaxFret = Infinity;
-    let bestSpan = Infinity;
-    let bestSumFret = Infinity;
-
-    const used = new Array(S).fill(false);
-    const cur = [];
-    function dfs(i) {
-      const remainingPossible = uniq.length - i;
-      if (cur.length + remainingPossible < bestCount) return;
-      if (i === uniq.length) {
-        const cnt = cur.length;
-        if (cnt === 0) return;
-        let minFretPos = Infinity, maxFretPos = 0, maxFret = 0, sumFret = 0;
-        for (let k = 0; k < cnt; k++) {
-          const f = cur[k].fret;
-          if (f > maxFret) maxFret = f;
-          if (f > 0) {
-            if (f < minFretPos) minFretPos = f;
-            if (f > maxFretPos) maxFretPos = f;
-          }
-          sumFret += f;
-        }
-        const span = maxFretPos > 0 ? (maxFretPos - minFretPos) : 0;
-        const fits4 = span <= 4;
-        let better = false;
-        if (cnt > bestCount) better = true;
-        else if (cnt === bestCount) {
-          if (fits4 && !bestFits4) better = true;
-          else if (fits4 === bestFits4) {
-            if (fits4) {
-              if (maxFret < bestMaxFret || (maxFret === bestMaxFret && (sumFret < bestSumFret || (sumFret === bestSumFret && span < bestSpan)))) {
-                better = true;
-              }
-            } else {
-              if (span < bestSpan || (span === bestSpan && (maxFret < bestMaxFret || (maxFret === bestMaxFret && sumFret < bestSumFret)))) {
-                better = true;
-              }
-            }
-          }
-        }
-        if (better) {
-          bestCount = cnt;
-          bestFits4 = fits4;
-          bestMaxFret = maxFret;
-          bestSpan = span;
-          bestSumFret = sumFret;
-          bestAssign = cur.slice();
-        }
-        return;
-      }
-      const opts = candidatesPerNote[i];
-      for (let o = 0; o < opts.length; o++) {
-        const opt = opts[o];
-        if (!used[opt.strIdx]) {
-          used[opt.strIdx] = true;
-          cur.push(opt);
-          dfs(i + 1);
-          cur.pop();
-          used[opt.strIdx] = false;
-        }
-      }
-      // Also allow skipping this note if not all notes can fit simultaneously
-      dfs(i + 1);
-    }
-    dfs(0);
-    return bestAssign || [];
-  }
-
-  function fixChordTablature(svg, analysis, tabPreset) {
-    if (!svg || !analysis || !tabPreset || !TAB_TUNING_MIDIS[tabPreset]) return;
-    const openMidis = TAB_TUNING_MIDIS[tabPreset]; // low-to-high string pitch
-    const numStrings = openMidis.length;
-    const tabNums = Array.from(svg.querySelectorAll('.abcjs-tab-number'));
-    if (tabNums.length === 0) return;
-
-    // Collect non-rest, non-endTie notes in DOM/voice order matching tab columns
-    const voiceNotes = analysis.notes.filter(n => !n.isRest && n.pitches && n.pitches.length > 0 && !n.pitches.every(p => p.endTie));
-    if (voiceNotes.length === 0) return;
-
-    const wrappers = Array.from(svg.querySelectorAll('g.abcjs-staff-wrapper'));
-    const wrapperLines = new Map();
-    wrappers.forEach(w => {
-      const staves = Array.from(w.querySelectorAll('.abcjs-staff'));
-      if (staves.length < 2) return;
-      const tabStaff = staves[staves.length - 1];
-      const ys = new Set();
-      tabStaff.querySelectorAll('path').forEach(p => {
-        const b = p.getBBox();
-        if (b && b.width > 20 && b.height < 2) ys.add(Number(b.y.toFixed(2)));
-      });
-      const sortedYs = [...ys].sort((a, b) => a - b); // top = highest string, bottom = lowest string
-      if (sortedYs.length >= numStrings) wrapperLines.set(w, sortedYs.slice(sortedYs.length - numStrings));
-    });
-
-    // Measure average baseline dy from existing tab numbers relative to their closest string line
-    let dySum = 0, dyCnt = 0;
-    tabNums.forEach(t => {
-      const w = t.closest('g.abcjs-staff-wrapper');
-      const ys = wrapperLines.get(w);
-      if (!ys) return;
-      const yVal = parseFloat(t.getAttribute('y'));
-      if (!Number.isFinite(yVal)) return;
-      let bestDist = Infinity, bestDiff = 0;
-      ys.forEach(sy => {
-        const d = Math.abs(yVal - sy);
-        if (d < bestDist) { bestDist = d; bestDiff = yVal - sy; }
-      });
-      if (bestDist < 12) { dySum += bestDiff; dyCnt++; }
-    });
-    const dy = dyCnt > 0 ? (dySum / dyCnt) : 4.2;
-
-    // Group tab numbers by (wrapper, x-column)
-    const groups = [];
-    const groupMap = new Map();
-    tabNums.forEach(t => {
-      const w = t.closest('g.abcjs-staff-wrapper');
-      const xVal = parseFloat(t.getAttribute('x'));
-      const wIdx = wrappers.indexOf(w);
-      const key = `${wIdx}_${Math.round(xVal * 2)}`;
-      if (!groupMap.has(key)) {
-        const g = { wrapper: w, els: [] };
-        groupMap.set(key, g);
-        groups.push(g);
-      }
-      groupMap.get(key).els.push(t);
-    });
-
-    const count = Math.min(groups.length, voiceNotes.length);
-    for (let i = 0; i < count; i++) {
-      const note = voiceNotes[i];
-      const grp = groups[i];
-      if (!note.isChord || note.pitches.length < 2) continue;
-      const ys = wrapperLines.get(grp.wrapper);
-      if (!ys) continue;
-      const sh = getVoiceOctaveShift(note.clef);
-      const midis = note.pitches.map(p => p.midi + sh);
-      const assigned = solveChordFingering(midis, openMidis);
-      // Sort assigned top-to-bottom on tab staff (highest strIdx first)
-      assigned.sort((a, b) => b.strIdx - a.strIdx);
-      for (let k = 0; k < grp.els.length; k++) {
-        const el = grp.els[k];
-        if (k < assigned.length) {
-          const item = assigned[k];
-          const lineIdxFromTop = (numStrings - 1) - item.strIdx;
-          const targetY = ys[lineIdxFromTop] + dy;
-          el.textContent = String(item.fret);
-          el.setAttribute('y', targetY.toFixed(2));
-        } else {
-          el.remove();
-        }
-      }
-    }
   }
 
   function fixWrappedEndingNumbers(svg) {
@@ -1524,7 +1397,8 @@
       const effectiveScale = (baseStaffPx / ABCJS_STAFF_UNITS) * (zoomPct / 100);
       const scrollEl = document.getElementById('score-scroll');
       const availPx = Math.max(240, (scrollEl && scrollEl.clientWidth > 40 ? scrollEl.clientWidth - 32 : window.innerWidth - 64));
-      const useTab = Boolean(state.tabPreset && TAB_PRESETS[state.tabPreset]);
+      const tab = getTab();
+      const useTab = Boolean(tab);
       const hasNotes = state.analysis && state.analysis.notes.length > 0;
       const unscaledStaffWidth = Math.max(180, Math.floor((availPx / effectiveScale) - 24));
       const wrapStaffWidth = Math.max(180, Math.floor(availPx - 24));
@@ -1532,7 +1406,7 @@
       const renderOpts = {
         scale: effectiveScale,
         add_classes: true,
-        staffwidth: (hasNotes && !useTab) ? wrapStaffWidth : unscaledStaffWidth,
+        staffwidth: hasNotes ? wrapStaffWidth : unscaledStaffWidth,
         paddingtop: 6,
         paddingbottom: 16,
         paddingleft: 12,
@@ -1551,15 +1425,18 @@
           }
         }
       };
-      if (hasNotes && !useTab) {
+      if (hasNotes && !useTab) { // με wrap η ABCJS 6.4.4 χάνει την ταμπλατούρα
         renderOpts.wrap = { minSpacing: 1.5, maxSpacing: 2.8, lastLineLimit: true };
       }
       if (useTab) {
-        renderOpts.tablature = getTablature();
+        Object.assign(renderOpts, AT.abcjsOptions(tab, renderOpts));
+        if (hasNotes) renderOpts.lineBreaks = AT.lineBreaks(ABCJS, displayAbc, renderOpts);
       }
       let renderOk = false;
+      let tune = null;
+      tabLayout = null;
       try {
-        ABCJS.renderAbc('abc-paper', displayAbc, renderOpts);
+        tune = ABCJS.renderAbc('abc-paper', displayAbc, renderOpts)[0];
         renderOk = true;
       } catch (err) {
         console.warn('[AbcPentagram] renderAbc wrap fallback:', err);
@@ -1577,7 +1454,10 @@
       if (renderOk) {
         const renderedSvg = document.querySelector('#abc-paper svg');
         fixWrappedEndingNumbers(renderedSvg);
-        if (useTab) fixChordTablature(renderedSvg, state.analysis, state.tabPreset);
+        if (useTab) {
+          // Σε κενή παρτιτούρα το πεντάγραμμο μένει, για να μπει η πρώτη νότα
+          tabLayout = AT.finish(renderedSvg, tune, displayAbc, tab, { paper: 'var(--paper-bg)', only: tab.only && hasNotes });
+        }
         trimSvgToContentWidth(renderedSvg, effectiveScale);
         if (state.lastRenderError) {
           state.lastRenderError = false;
@@ -1620,6 +1500,14 @@
     return map;
   }
 
+  function findTabNumbersByNote() {
+    const map = new Map();
+    if (!state.analysis || !tabLayout || !tabLayout.ok) return map;
+    const byStart = new Map(tabLayout.notes.filter(n => n.el).map(n => [n.startChar, n.el]));
+    state.analysis.notes.forEach(n => { if (byStart.has(n.startChar)) map.set(n.idx, byStart.get(n.startChar)); });
+    return map;
+  }
+
   function getSelectedIndicesList() {
     if (!state.analysis) return [];
     const max = state.analysis.notes.length;
@@ -1634,13 +1522,18 @@
       el.classList.remove('abcjs-selected', 'abcjs-playing', 'abcjs-key-changed', 'abcjs-last-inserted');
     });
 
+    // Μαζί με τη νότα φωτίζεται και ο αριθμός της στην ταμπλατούρα
+    const numMap = findTabNumbersByNote();
+    const mark = (idx, name) => {
+      if (elMap.has(idx)) elMap.get(idx).classList.add(name);
+      if (numMap.has(idx)) numMap.get(idx).classList.add(name);
+    };
+
     const ln = getLastInsertedNote();
-    if (ln && elMap.has(ln.idx)) elMap.get(ln.idx).classList.add('abcjs-last-inserted');
+    if (ln) mark(ln.idx, 'abcjs-last-inserted');
 
     const selList = getSelectedIndicesList();
-    selList.forEach(idx => {
-      if (elMap.has(idx)) elMap.get(idx).classList.add('abcjs-selected');
-    });
+    selList.forEach(idx => mark(idx, 'abcjs-selected'));
     const playCursorBtn = document.getElementById('btn-play-cursor');
     if (playCursorBtn) {
       const lblSpan = playCursorBtn.querySelector('.hide-narrow-lbl');
@@ -1656,7 +1549,7 @@
 
     if (state.playingStartChar >= 0 && state.analysis) {
       const pn = state.analysis.notes.find(n => n.startChar === state.playingStartChar);
-      if (pn && elMap.has(pn.idx)) elMap.get(pn.idx).classList.add('abcjs-playing');
+      if (pn) mark(pn.idx, 'abcjs-playing');
     }
 
     if (state.keyChangedChars.length > 0 && state.analysis) {
@@ -1682,17 +1575,17 @@
 
       if (state.insertBeforeFirst && elMap.has(0)) {
         refEl = elMap.get(0);
-        const b = refEl.getBBox();
+        const b = svgBox(refEl);
         cx = Math.max(42, b.x - 5);
         refY = b.y + b.height / 2;
       } else if (lastSel !== undefined && elMap.has(lastSel)) {
         refEl = elMap.get(lastSel);
-        const b = refEl.getBBox();
+        const b = svgBox(refEl);
         cx = b.x + b.width + 6;
         refY = b.y + b.height / 2;
       } else if (state.cursorNoteIdx !== null && elMap.has(state.cursorNoteIdx)) {
         refEl = elMap.get(state.cursorNoteIdx);
-        const b = refEl.getBBox();
+        const b = svgBox(refEl);
         cx = b.x + b.width + 6;
         refY = b.y + b.height / 2;
       } else if (state.analysis && state.analysis.notes.length > 0) {
@@ -1700,7 +1593,7 @@
         const last = voiceNotes[voiceNotes.length - 1] || state.analysis.notes[state.analysis.notes.length - 1];
         if (last && elMap.has(last.idx)) {
           refEl = elMap.get(last.idx);
-          const b = refEl.getBBox();
+          const b = svgBox(refEl);
           cx = b.x + b.width + 6;
           refY = b.y + b.height / 2;
         }
@@ -1722,7 +1615,7 @@
           if (isGrand && state.activeVoice === 1 && wrapStaves.length >= 2) {
             musicStaff = wrapStaves[1];
           }
-          const sb = musicStaff.getBBox();
+          const sb = svgBox(musicStaff);
           arrowY = sb.y + sb.height + 7;
           if (!refEl) cx = sb.x + 56;
         }
@@ -2385,7 +2278,14 @@
   // Επίσημη διεπαφή για σελίδα που φιλοξενεί τον editor.
   // loadText: νέα αφετηρία. Το κείμενο φορτώνεται, το ιστορικό αρχίζει από αυτό (η αναίρεση δεν γυρίζει στο προηγούμενο
   // κομμάτι) και δεν εμφανίζεται ερώτηση. Επιστρέφει false, χωρίς καμία αλλαγή, αν δεν δοθεί κείμενο.
+  // getText: το κείμενο όπως είναι τώρα, μαζί με ό,τι μόλις γράφτηκε στο τερματικό.
+  // getTabView / setTabView: 'score' (παρτιτούρα), 'both' (παρτιτούρα και ταμπλατούρα), 'only' (μόνο ταμπλατούρα). Η προβολή γράφεται
+  // στο κείμενο. setTabView('both', 'bouzouki4') ή ('both', 'custom', 'D, A, D'): το όργανο χρειάζεται μόνο αν δεν έχει οριστεί ήδη.
+  // Επιστρέφει false, χωρίς αλλαγή, αν δεν είναι γνωστό το όργανο.
   window.AbcEditor = Object.freeze({
+    getText() { flushPendingTextSync(); return state.abcText; },
+    getTabView() { flushPendingTextSync(); return AT ? AT.getView(state.abcText) : 'score'; },
+    setTabView(view, instrument, strings) { return applyTabView(view, instrument, strings); },
     loadText(text) {
       if (typeof text !== 'string' || text.trim() === '') return false;
       clearTimeout(textSyncTimer);
@@ -2501,6 +2401,59 @@
     if (state.analysis && state.analysis.hdr.meter === r.abc) return;
     dismissKeyBanner();
     applyTextMutation(M.updateHeaderInAbc(state.abcText, 'meter', r.abc));
+  }
+
+  function openTabModal() {
+    const dir = readTab();
+    const start = dir && dir.tuning ? AT.tuningToText(dir.tuning.strings) : 'D, A, D G A d';
+    const presets = [['Κιθάρα DADGAD', 'D, A, D G A d'], ['Κιθάρα Drop D', 'D, A, D G B e'], ['Μπουζούκι 4χ Ρε-Σολ-Σι-Μι', 'D, G, B, E'], ['Λαούτο', 'C, G, D A'], ['Βιολί / Μαντολίνο', 'G, D A e'], ['Μπάσο 5χ', 'B,,, E,, A,, D, G,']];
+    openModal(`
+      <div class="modal-head"><strong>${T('Δικό σου κούρδισμα')}</strong><button class="btn" type="button" data-close aria-label="${T('Κλείσιμο')}">✕</button></div>
+      <div class="modal-body">
+        <div class="chord-grid">
+          ${presets.map(([n, t]) => `<button class="btn" type="button" data-pick-tuning="${t}">${T(n)}</button>`).join('')}
+        </div>
+        <label style="font-size:0.84rem;font-weight:700;">${T('Χορδές, από τη χαμηλή προς την ψηλή')}
+          <input id="inp-tab-tuning" class="ctl-input" style="width:100%;margin-top:4px;" maxlength="80" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${T('π.χ. D A D G A D ή Ρε Λα Ρε')}">
+        </label>
+        <div style="display:flex;gap:8px;align-items:center;font-size:0.84rem;">
+          <span>${T('Οκτάβα')}</span>
+          <button class="btn" type="button" data-tuning-oct="-1" aria-label="${T('Μία οκτάβα κάτω')}">−</button>
+          <button class="btn" type="button" data-tuning-oct="1" aria-label="${T('Μία οκτάβα πάνω')}">+</button>
+          <span id="tab-preview" role="status" style="min-height:1.3em;"></span>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn" type="button" data-close>${T('Ακύρωση')}</button>
+        <button class="btn btn-primary" type="button" data-apply-tab>${T('Εφαρμογή')}</button>
+      </div>
+    `);
+    const inp = document.getElementById('inp-tab-tuning');
+    inp.value = start;
+    const refresh = () => {
+      const r = AT.parseTuning(inp.value);
+      document.getElementById('tab-preview').textContent = r.ok ? r.midis.map(formatMidiName).join(' · ') : M.tabErrorText(r);
+      document.querySelector('[data-apply-tab]').disabled = !r.ok;
+    };
+    inp.addEventListener('input', refresh);
+    inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); applyTabModal(); } });
+    document.querySelectorAll('[data-pick-tuning]').forEach(b => b.addEventListener('click', () => { inp.value = b.dataset.pickTuning; refresh(); }));
+    document.querySelectorAll('[data-tuning-oct]').forEach(b => b.addEventListener('click', () => {
+      const r = AT.parseTuning(inp.value);
+      if (!r.ok) return;
+      const next = AT.shiftTuning(r, Number(b.dataset.tuningOct));
+      if (Math.min(...next.midis) < 21 || Math.max(...next.midis) > 100) return;
+      inp.value = AT.tuningToText(next.strings);
+      refresh();
+    }));
+    refresh();
+    inp.focus(); inp.select();
+  }
+  function applyTabModal() {
+    const r = AT.parseTuning(document.getElementById('inp-tab-tuning').value);
+    if (!r.ok) return;
+    closeModal();
+    applyTab({ instrument: 'custom', strings: r.strings });
   }
 
   function openPartModal() {
@@ -2863,7 +2816,8 @@
     try {
       await ensurePdfLibs();
       host.innerHTML = '';
-      const usePdfTab = Boolean(state.tabPreset && TAB_PRESETS[state.tabPreset]);
+      const pdfTab = getTab();
+      const usePdfTab = Boolean(pdfTab);
       const TARGET_STAFF_MM = 7.0;
       const pdfMarginX = 15;
       const pdfMarginY = 15;
@@ -2888,7 +2842,8 @@
         }
       };
       if (usePdfTab) {
-        pdfOpts.tablature = getTablature();
+        pdfOpts.format.tablabelfont = 'AbcpPdfFont 9';
+        Object.assign(pdfOpts, AT.abcjsOptions(pdfTab, pdfOpts));
       } else {
         pdfOpts.wrap = { minSpacing: 1.5, maxSpacing: 2.8, preferredMeasuresPerLine: 4, lastLineLimit: true };
       }
@@ -2908,8 +2863,10 @@
       };
       const pdfAbc = wrapBarlessAbcForPdf(state.abcText);
       if (hadBarlessWrap) delete pdfOpts.wrap;
+      let pdfTune = null;
+      if (usePdfTab && !hadBarlessWrap) pdfOpts.lineBreaks = AT.lineBreaks(ABCJS, pdfAbc, pdfOpts);
       try {
-        ABCJS.renderAbc(host, pdfAbc, pdfOpts);
+        pdfTune = ABCJS.renderAbc(host, pdfAbc, pdfOpts)[0];
       } catch (wrapErr) {
         console.warn('[AbcPentagram] PDF renderAbc wrap fallback:', wrapErr);
         if (pdfOpts.wrap) {
@@ -2923,7 +2880,8 @@
       const svg = host.querySelector('svg');
       if (!svg) throw new Error(T('Κενή παρτιτούρα'));
       fixWrappedEndingNumbers(svg);
-      if (usePdfTab) fixChordTablature(svg, state.analysis, state.tabPreset);
+      let pdfOnlyTab = false;
+      if (usePdfTab) pdfOnlyTab = AT.finish(svg, pdfTune, pdfAbc, pdfTab, { paper: 'white' }).only;
 
       // B2.1: Verify every rendered text character exists in DejaVuSans.ttf cmap
       if (pdfFontCodepoints && pdfFontCodepoints.size > 0) {
@@ -2979,13 +2937,13 @@
       const systems = [];
       if (wrapperEls.length > 0) {
         wrapperEls.forEach((el, idx) => {
-          const b = el.getBBox();
+          const b = svgBox(el);
           if (b.height > 0) systems.push({ idx, top: b.y, bottom: b.y + b.height });
         });
       } else {
         const staffEls = Array.from(svg.querySelectorAll('.abcjs-staff'));
         staffEls.forEach((el, idx) => {
-          const b = el.getBBox();
+          const b = svgBox(el);
           if (b.height > 0) systems.push({ idx, top: b.y, bottom: b.y + b.height });
         });
       }
@@ -3016,7 +2974,7 @@
       const usableW = pdfUsableW; // 180mm
       const usableH = pdfUsableH; // 267mm
       const firstPdfStaff = svg.querySelector('.abcjs-staff');
-      const svgStaffH = (firstPdfStaff && firstPdfStaff.getBBox().height > 5) ? firstPdfStaff.getBBox().height : ABCJS_STAFF_UNITS;
+      const svgStaffH = (!pdfOnlyTab && firstPdfStaff && firstPdfStaff.getBBox().height > 5) ? firstPdfStaff.getBBox().height : ABCJS_STAFF_UNITS;
       let scale = TARGET_STAFF_MM / svgStaffH;
       if (svgW * scale > usableW) scale = usableW / svgW;
       const drawW = svgW * scale;
@@ -3141,6 +3099,15 @@
     openModal(`
       <div class="modal-head"><strong>${T('Αποθήκευση &amp; Εξαγωγή')}</strong><button class="btn" type="button" data-close>✕</button></div>
       <div class="modal-body">
+        ${AT ? `<div class="save-view-row">
+          <span>${T('Ανοίγει ως')}</span>
+          <div class="seg-switch" id="save-view-seg">
+            <button type="button" data-tab-view="score">${T('Παρτιτούρα')}</button>
+            <button type="button" data-tab-view="both">${T('Παρτιτούρα + TAB')}</button>
+            <button type="button" data-tab-view="only">${T('Μόνο TAB')}</button>
+          </div>
+          <span id="save-view-hint" class="save-view-hint"></span>
+        </div>` : ''}
         <textarea id="save-abc-preview" class="code-textarea" readonly></textarea>
         <p id="save-pdf-error" class="form-error" style="display:none;margin:8px 0 0;"></p>
       </div>
@@ -3151,7 +3118,22 @@
         <button class="btn btn-primary" type="button" data-download-pdf>${T('Λήψη PDF')}</button>
       </div>
     `);
+    refreshSaveModal();
+  }
+  function refreshSaveModal() {
     document.getElementById('save-abc-preview').value = state.abcText;
+    const seg = document.getElementById('save-view-seg');
+    if (!seg) return;
+    const view = AT.getView(state.abcText);
+    const known = view !== 'score' || Boolean(lastTab);
+    const grand = Boolean(state.analysis && state.analysis.staffMode === 'grand');
+    seg.querySelectorAll('button').forEach(b => {
+      const v = b.dataset.tabView;
+      b.classList.toggle('is-active', v === view);
+      b.setAttribute('aria-pressed', String(v === view));
+      b.disabled = v !== 'score' && (!known || (v === 'only' && grand));
+    });
+    document.getElementById('save-view-hint').textContent = known ? '' : T('Για TAB διάλεξε πρώτα όργανο στην «Ταμπλατούρα».');
   }
 
   function openShortcutsModal() {
@@ -3160,6 +3142,7 @@
       <div class="modal-body" style="font-size:0.9rem;line-height:1.6;">
         ${[
           '<strong>Ctrl+Κλικ στο πεντάγραμμο:</strong> Εισαγωγή νότας στο ύψος της γραμμής/διαστήματος',
+          '<strong>Κλικ σε αριθμό της ταμπλατούρας:</strong> Άλλη χορδή για την ίδια νότα',
           '<strong>A – G:</strong> Εισαγωγή νότας (Λα – Σολ)',
           '<strong>1 – 6:</strong> Αξία (1/1, 1/2, 1/4, 1/8, 1/16, 1/32) · <strong>.</strong> Παρεστιγμένο',
           '<strong>0:</strong> Παύση · <strong>Space:</strong> Εναλλαγή Εισαγωγή / Δοκιμή',
@@ -3309,7 +3292,7 @@
     }
   });
   document.addEventListener('keydown', e => {
-    if (e.key === 'Escape') closePopovers();
+    if (e.key === 'Escape') { closePopovers(); closeTabPicker(); }
   });
 
   // Note Context Menu actions
@@ -3390,7 +3373,7 @@
     const elMap = findSvgElementsByNote();
     let bestIdx = -1, bestDist = Infinity;
     elMap.forEach((el, idx) => {
-      const b = el.getBBox();
+      const b = svgBox(el);
       if (svgPt.x >= b.x - padPx && svgPt.x <= b.x + b.width + padPx &&
           svgPt.y >= b.y - padPx && svgPt.y <= b.y + b.height + padPx) {
         const cx = b.x + b.width / 2, cy = b.y + b.height / 2;
@@ -3622,6 +3605,87 @@
     }
   }
 
+  // --- Αλλαγή δαχτυλοθεσίας: πάτημα στον αριθμό → οι θέσεις της ίδιας νότας σε κάθε χορδή → διαλέγεις μία ---
+  function closeTabPicker() { document.querySelectorAll('#abc-paper .abcp-tab-pick').forEach(el => el.remove()); }
+
+  function findTabNote(svgPt) {
+    if (!tabLayout || !tabLayout.ok) return null;
+    let best = null;
+    tabLayout.notes.forEach(n => {
+      if (!n.el) return;
+      const w = n.el.closest('g.abcjs-staff-wrapper');
+      const t = w && w.transform.baseVal.numberOfItems ? w.transform.baseVal.consolidate() : null;
+      const dy = t ? t.matrix.f : 0;
+      const d = Math.abs(svgPt.x - n.x);
+      if (d > 9 || svgPt.y < n.top + dy - 8 || svgPt.y > n.bottom + dy + 8) return;
+      if (!best || d < best.d) best = { d, note: n, dy };
+    });
+    return best;
+  }
+
+  function openTabPicker(note, dy) {
+    closeTabPicker();
+    const tab = getTab();
+    if (!tab || note.midi === null) return; // ακόρντο ή νότα εκτός έκτασης: μόνο αυτόματη θέση
+    const ns = 'http://www.w3.org/2000/svg';
+    const mk = (tag, attrs, parent, text) => {
+      const e = document.createElementNS(ns, tag);
+      e.setAttribute('stroke', 'none');
+      Object.keys(attrs).forEach(k => e.setAttribute(k, attrs[k]));
+      if (text !== undefined) e.textContent = text;
+      parent.appendChild(e);
+      return e;
+    };
+    const svg = document.querySelector('#abc-paper svg');
+    const unit = svg.getScreenCTM().a || 1; // px ανά μονάδα
+    const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+    const N = tab.midis.length;
+    const gap = N > 1 ? (note.bottom - note.top) / (N - 1) : 11;
+    const row = Math.max(gap, (coarse ? 34 : 17) / unit); // σε οθόνη αφής οι σειρές μεγαλώνουν, με την ίδια σειρά χορδών
+    const mid = (note.top + note.bottom) / 2;
+    const y = i => mid + (i - (N - 1) / 2) * row;
+    const w = Math.max(22, (coarse ? 48 : 0) / unit);
+    const font = Math.min(row * 0.95, coarse ? 16 : 11);
+    const g = mk('g', { class: 'abcp-tab-pick', role: 'listbox', 'aria-label': T('Θέσεις της ίδιας νότας'), transform: `translate(0 ${dy})` }, svg); // τελευταίο στο svg: πάνω από την επόμενη γραμμή
+    mk('rect', { class: 'abcp-tab-pick-box', x: note.x - w / 2 - 2, y: y(0) - row / 2 - 2, width: w + 4, height: row * N + 4, rx: 4 }, g);
+    AT.positions(tab, note.midi).forEach((p, i) => {
+      const on = p.string === note.string;
+      const o = mk('g', { class: `abcp-tab-pick-opt${on ? ' is-active' : ''}${p.fret === null ? ' is-off' : ''}` }, g);
+      mk('rect', { x: note.x - w / 2, y: y(i) - row / 2 + 0.6, width: w, height: row - 1.2, rx: 2.5 }, o);
+      mk('text', { x: note.x, y: y(i) + font * 0.36, 'text-anchor': 'middle', 'font-size': font }, o, p.fret === null ? '–' : p.fret);
+      if (p.fret === null) return;
+      o.setAttribute('role', 'option');
+      o.setAttribute('aria-selected', String(on));
+      o.dataset.string = p.string;
+      mk('title', {}, o, T('{n}η χορδή, τάστο {f}', { n: p.string, f: p.fret }));
+      o.addEventListener('click', e => {
+        e.stopPropagation();
+        closeTabPicker();
+        if (on) return;
+        const next = AT.setString(state.abcText, note.startChar, note.endChar, p.string === note.auto ? null : p.string);
+        if (next !== state.abcText) applyTextMutation(next);
+      });
+    });
+  }
+
+  ['mousedown', 'touchstart', 'mouseup'].forEach(type => paperEl.addEventListener(type, e => {
+    if (e.target.closest('.abcp-tab-pick')) e.stopPropagation();
+  }, true));
+  paperEl.addEventListener('click', e => {
+    if (e.target.closest('.abcp-tab-pick')) return;
+    const wasOpen = Boolean(document.querySelector('#abc-paper .abcp-tab-pick'));
+    closeTabPicker();
+    if (suppressNextStaffClick || e.button !== 0) return;
+    const pt = getSvgPoint(e.clientX, e.clientY);
+    const hit = pt && findTabNote(pt);
+    if (!hit) { if (wasOpen) e.stopPropagation(); return; }
+    e.stopPropagation();
+    const idx = state.analysis ? state.analysis.notes.findIndex(n => n.startChar === hit.note.startChar) : -1;
+    if (idx >= 0 && e.shiftKey) { selectRangeToIndex(idx, { focus: true }); return; }
+    if (idx >= 0 && !getSelectedIndicesList().includes(idx)) selectNoteByIndex(idx);
+    openTabPicker(hit.note, hit.dy);
+  }, true);
+
   // Drag-marquee multi-note selection on #abc-paper
   let marqueeStart = null;
   let marqueeEl = null;
@@ -3667,14 +3731,13 @@
       marqueeEl = null;
       suppressNextStaffClick = true;
       setTimeout(() => { suppressNextStaffClick = false; }, 40);
-      const elMap = findSvgElementsByNote();
       const hits = [];
-      elMap.forEach((el, idx) => {
+      [findSvgElementsByNote(), findTabNumbersByNote()].forEach(m => m.forEach((el, idx) => {
         const b = el.getBoundingClientRect();
-        if (b.right >= mRect.left && b.left <= mRect.right && b.bottom >= mRect.top && b.top <= mRect.bottom) {
+        if (b.right >= mRect.left && b.left <= mRect.right && b.bottom >= mRect.top && b.top <= mRect.bottom && !hits.includes(idx)) {
           hits.push(idx);
         }
-      });
+      }));
       if (hits.length > 0 && state.analysis) {
         hits.sort((a, b) => a - b);
         const vIdx = state.analysis.notes[hits[0]].voiceIdx;
@@ -3719,6 +3782,7 @@
       }
       return;
     }
+    state.insertBeforeFirst = mapped.before;
     insertNote(mapped.midi, mapped.diatonic, mapped.cursorNoteIdx, mapped.voiceIdx);
   });
 
@@ -3760,6 +3824,7 @@
     clearTimeout(longPressTimer); longPressTimer = null;
     if (!touchDragMapped) return;
     const m = touchDragMapped; touchDragMapped = null; clearGhostNote();
+    state.insertBeforeFirst = m.before;
     insertNote(m.midi, m.diatonic, m.cursorNoteIdx, m.voiceIdx);
   });
 
@@ -3919,9 +3984,36 @@
     state.pickupWhole = parseFloat(e.target.value) || 0;
     renderAll();
   });
+  function applyTab(spec) {
+    flushPendingTextSync();
+    const dir = readTab();
+    if (spec && dir && dir.only) spec.only = true;
+    const next = AT.write(state.abcText, spec, TAB_DIRECTIVE || undefined);
+    if (next !== state.abcText) applyTextMutation(next);
+  }
+  // Προβολή 'score' | 'both' | 'only', γραμμένη στο κείμενο. false αν δεν είναι γνωστό το όργανο
+  function applyTabView(view, instrument, strings) {
+    if (!AT) return false;
+    flushPendingTextSync();
+    const dir = readTab();
+    const inst = instrument ? { instrument, strings } : (dir && dir.tuning ? {} : (lastTab || {}));
+    const next = AT.setView(state.abcText, view, { ...inst, name: TAB_DIRECTIVE || undefined });
+    if (next === null) return false;
+    if (next !== state.abcText) applyTextMutation(next);
+    return true;
+  }
+  document.getElementById('btn-tab-only').addEventListener('click', () => {
+    applyTabView(AT.getView(state.abcText) === 'only' ? 'both' : 'only');
+  });
+  if (!AT) document.getElementById('sel-tab').closest('.meta-chip').hidden = true;
   document.getElementById('sel-tab').addEventListener('change', e => {
-    state.tabPreset = e.target.value || 'none';
-    renderAll();
+    const v = e.target.value;
+    if (v === 'custom') {
+      syncHeaderInputs(); // το μενού μένει στην ισχύουσα ταμπλατούρα ώσπου να πατηθεί «Εφαρμογή»
+      openTabModal();
+      return;
+    }
+    if (v !== 'file') applyTab(v === 'none' ? null : { instrument: v });
   });
   document.getElementById('btn-rest').addEventListener('click', () => insertNote(null));
   document.getElementById('btn-part-modal').addEventListener('click', openPartModal);
@@ -4163,7 +4255,9 @@
     state.pickupWhole = 0;
     state.tripletRemaining = 0;
     state.tripletSlotChars = [];
-    loadCleanTune(`X:1\nT:${T('Νέα Παρτιτούρα')}\nM:4/4\nL:1/8\nQ:1/4=105\nK:C\n`);
+    // Η νέα κενή κρατά την ταμπλατούρα της προηγούμενης
+    const tabLine = readTab();
+    loadCleanTune(`X:1\n${tabLine ? `%%${tabLine.name}: ${tabLine.value}\n` : ''}T:${T('Νέα Παρτιτούρα')}\nM:4/4\nL:1/8\nQ:1/4=105\nK:C\n`);
   }
 
   const triggerNewEmpty = () => {
@@ -4392,6 +4486,7 @@
     const pick = e.target.closest('[data-pick-chord]');
     if (pick) { document.getElementById('inp-chord-free').value = pick.dataset.pickChord; return; }
     if (e.target.closest('[data-apply-meter]')) { applyMeterModal(); return; }
+    if (e.target.closest('[data-apply-tab]')) { applyTabModal(); return; }
     if (e.target.closest('[data-apply-chord]')) {
       const n = getSelectedNote();
       if (n) {
@@ -4431,6 +4526,8 @@
     }
     if (e.target.closest('[data-confirm-new-empty]')) { closeModal(); resetToEmptyScore(); return; }
     if (e.target.closest('[data-force-save]')) { openSaveModal(true); return; }
+    const viewBtn = e.target.closest('#save-view-seg [data-tab-view]');
+    if (viewBtn) { applyTabView(viewBtn.dataset.tabView); refreshSaveModal(); return; }
     if (e.target.closest('[data-copy-abc]')) { navigator.clipboard?.writeText(document.getElementById('save-abc-preview').value); return; }
     if (e.target.closest('[data-download-abc]')) {
       const txt = document.getElementById('save-abc-preview').value;
